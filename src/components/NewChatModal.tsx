@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useModalHistory } from '../hooks/useModalHistory';
+import { generateInitialAvatarDataUrl } from '../utils/avatarUtils';
 import {
   searchDirectoryUsers,
   getOrCreateDirectChat,
@@ -108,7 +109,9 @@ export function NewChatModal({
         userId: partnerId,
         displayName: preview?.displayName || 'Friend',
         email: '',
-        photoURL: preview?.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${partnerId}`,
+        photoURL:
+          preview?.photoURL ||
+          generateInitialAvatarDataUrl(preview?.displayName || 'Friend', { seed: partnerId }),
         username: preview?.username,
         createdAt: f.createdAt,
       });
@@ -134,7 +137,9 @@ export function NewChatModal({
         userId: partnerId,
         displayName: details.displayName || 'User',
         email: '',
-        photoURL: details.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${partnerId}`,
+        photoURL:
+          details.photoURL ||
+          generateInitialAvatarDataUrl(details.displayName || 'User', { seed: partnerId }),
         isBanned: details.isBanned,
         status: details.status || 'active',
         createdAt: chat.updatedAt,
@@ -301,10 +306,23 @@ export function NewChatModal({
     });
   };
 
-  const handleCreateGroup = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!user || !groupName.trim() || creating) return;
-    if (groupVisibility === 'private' && selectedUsers.length === 0) return;
+  const handleCreateGroup = async (e?: React.SyntheticEvent) => {
+    e?.preventDefault();
+    if (!user || creating) return;
+    if (!groupName.trim()) {
+      setActionFeedback(
+        language === 'bn' ? 'দয়া করে গ্রুপের একটি নাম লিখুন।' : 'Please enter a group name.'
+      );
+      return;
+    }
+    if (groupVisibility === 'private' && selectedUsers.length === 0) {
+      setActionFeedback(
+        language === 'bn'
+          ? 'প্রাইভেট গ্রুপ তৈরি করতে অন্তত একজন ফ্রেন্ড নির্বাচন করুন।'
+          : 'Select at least one friend to create a private group.'
+      );
+      return;
+    }
 
     setCreating(true);
     setActionFeedback(null);
@@ -431,6 +449,12 @@ export function NewChatModal({
                 placeholder={t('groupNamePlaceholder')}
                 value={groupName}
                 onChange={(e) => setGroupName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void handleCreateGroup();
+                  }
+                }}
                 className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500"
                 maxLength={100}
               />
@@ -441,6 +465,12 @@ export function NewChatModal({
               placeholder={language === 'bn' ? 'গ্রুপের সংক্ষিপ্ত বিবরণ (ঐচ্ছিক)...' : 'Group description (optional)...'}
               value={groupDesc}
               onChange={(e) => setGroupDesc(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void handleCreateGroup();
+                }
+              }}
               className="w-full px-3 py-1.5 bg-slate-800/80 border border-slate-700/80 rounded-xl text-[11px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
               maxLength={300}
             />
@@ -753,7 +783,10 @@ export function NewChatModal({
                     }`}
                   >
                     <img
-                      src={u.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${u.userId}`}
+                      src={
+                        u.photoURL ||
+                        generateInitialAvatarDataUrl(u.displayName, { seed: u.userId })
+                      }
                       alt={u.displayName}
                       className="w-9 h-9 rounded-full bg-slate-700 object-cover shrink-0"
                     />
@@ -836,7 +869,10 @@ export function NewChatModal({
                 >
                   <div className="relative shrink-0">
                     <img
-                      src={u.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${u.userId}`}
+                      src={
+                        u.photoURL ||
+                        generateInitialAvatarDataUrl(u.displayName, { seed: u.userId })
+                      }
                       alt={u.displayName}
                       className="w-9 h-9 rounded-full bg-slate-700 object-cover"
                     />
@@ -848,7 +884,7 @@ export function NewChatModal({
                     <div className="text-xs font-semibold text-white truncate flex items-center gap-1.5">
                       <span className="truncate">{u.displayName}</span>
                       {isSuspended && (
-                        <span className="px-1.5 py-0.2 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[9px] font-bold shrink-0">
+                        <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[9px] font-bold shrink-0">
                           {t('userUnavailableBadge')}
                         </span>
                       )}
@@ -936,6 +972,7 @@ export function NewChatModal({
               {t('participantCount', { count: selectedUsers.length })}
             </span>
             <button
+              type="button"
               onClick={handleCreateGroup}
               disabled={
                 creating ||

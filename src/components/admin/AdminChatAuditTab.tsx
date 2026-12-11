@@ -2,6 +2,11 @@ import { useEffect, useRef } from 'react';
 import { AlertOctagon, AlertTriangle, ArrowLeft, Eye, Flag, MessageSquare, Search, Trash2, Users, X } from 'lucide-react';
 import type { ChatMessage, ChatRoom, UserProfile } from '../../types/chat';
 import { getSafeAttachmentHref, isSafeAudioMediaUrl, isSafeImageMediaUrl } from '../../utils/mediaUrl';
+import {
+  DEFAULT_DELETED_AVATAR,
+  generateInitialAvatarDataUrl,
+  isUserAccountDeleted,
+} from '../../utils/avatarUtils';
 
 interface AdminChatAuditTabProps {
   t: (key: any) => string;
@@ -67,7 +72,14 @@ export function AdminChatAuditTab({
           <div className="flex items-center gap-3 min-w-0">
             <div className="relative shrink-0">
               <img
-                src={targetUserChatFilter.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${targetUserChatFilter.userId}`}
+                src={
+                  isUserAccountDeleted(targetUserChatFilter)
+                    ? DEFAULT_DELETED_AVATAR
+                    : targetUserChatFilter.photoURL ||
+                      generateInitialAvatarDataUrl(targetUserChatFilter.displayName, {
+                        seed: targetUserChatFilter.userId,
+                      })
+                }
                 alt={targetUserChatFilter.displayName}
                 className="w-10 h-10 rounded-full object-cover border-2 border-sky-500/60 bg-slate-800 shadow"
               />
@@ -129,11 +141,13 @@ export function AdminChatAuditTab({
               className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-700/80 rounded-xl text-xs text-white focus:outline-none focus:border-sky-500 cursor-pointer"
             >
               <option value="">{t('allUsersOption')}</option>
-              {usersList.map((u) => (
-                <option key={u.userId} value={u.userId}>
-                  {u.displayName} ({u.email || u.username || u.userId.slice(0, 6)})
-                </option>
-              ))}
+              {usersList
+                .filter((u) => !isUserAccountDeleted(u))
+                .map((u) => (
+                  <option key={u.userId} value={u.userId}>
+                    {u.displayName} ({u.email || u.username || u.userId.slice(0, 6)})
+                  </option>
+                ))}
             </select>
           </div>
 
@@ -195,7 +209,7 @@ export function AdminChatAuditTab({
                 const isSelected = selectedChat?.id === c.id;
                 const isGroup = c.type === 'group';
 
-                let partnerInfo: { displayName: string; photoURL?: string; email?: string } | undefined;
+                let partnerInfo: { displayName: string; photoURL?: string; email?: string; status?: string } | undefined;
                 if (!isGroup) {
                   if (targetUserChatFilter) {
                     const partnerId = c.participantIds?.find((id) => id !== targetUserChatFilter.userId);
@@ -246,7 +260,14 @@ export function AdminChatAuditTab({
                           </div>
                         ) : (
                           <img
-                            src={partnerInfo?.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${partnerInfo?.displayName || c.id}`}
+                            src={
+                              partnerInfo?.status === 'deleted'
+                                ? DEFAULT_DELETED_AVATAR
+                                : partnerInfo?.photoURL ||
+                                  generateInitialAvatarDataUrl(partnerInfo?.displayName || cardTitle, {
+                                    seed: c.id,
+                                  })
+                            }
                             alt={cardTitle}
                             className="w-8 h-8 rounded-full object-cover bg-slate-800 border border-slate-700"
                           />
@@ -257,7 +278,7 @@ export function AdminChatAuditTab({
                         <div className="flex items-center justify-between text-xs font-bold gap-1">
                           <span className="truncate">{cardTitle}</span>
                           <span
-                            className={`text-[9px] px-1.5 py-0.2 rounded-md font-semibold shrink-0 ${
+                            className={`text-[9px] px-1.5 py-0.5 rounded-md font-semibold shrink-0 ${
                               isGroup
                                 ? 'bg-indigo-500/20 text-indigo-300'
                                 : 'bg-sky-500/20 text-sky-300'
@@ -328,22 +349,27 @@ export function AdminChatAuditTab({
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
-                    {onEnterGhostMode && (
-                      <button
-                        onClick={() => {
-                          const target =
-                            targetUserChatFilter ||
-                            usersList.find((u) => selectedChat.participantIds?.includes(u.userId));
-                          if (target) onEnterGhostMode(target, selectedChat.id);
-                        }}
-                        className="px-2.5 sm:px-3 py-1.5 bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white rounded-xl text-xs font-bold cursor-pointer transition shadow flex items-center gap-1.5 shrink-0"
-                        title={language === 'bn' ? 'আসল মেসেঞ্জারে এই চ্যাটে সরাসরি প্রবেশ করুন' : 'Open this exact chat in Live Messenger'}
-                      >
-                        <Eye className="w-3.5 h-3.5 shrink-0" />
-                        <span className="hidden sm:inline">{t('openLiveDmBtn')}</span>
-                        <span className="sm:hidden">{language === 'bn' ? 'লাইভ দেখুন' : 'Live DM'}</span>
-                      </button>
-                    )}
+                    {onEnterGhostMode && (() => {
+                      const ghostTarget =
+                        (targetUserChatFilter && !isUserAccountDeleted(targetUserChatFilter)
+                          ? targetUserChatFilter
+                          : null) ||
+                        usersList.find(
+                          (u) => selectedChat.participantIds?.includes(u.userId) && !isUserAccountDeleted(u)
+                        );
+                      if (!ghostTarget) return null;
+                      return (
+                        <button
+                          onClick={() => onEnterGhostMode(ghostTarget, selectedChat.id)}
+                          className="px-2.5 sm:px-3 py-1.5 bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white rounded-xl text-xs font-bold cursor-pointer transition shadow flex items-center gap-1.5 shrink-0"
+                          title={language === 'bn' ? 'আসল মেসেঞ্জারে এই চ্যাটে সরাসরি প্রবেশ করুন' : 'Open this exact chat in Live Messenger'}
+                        >
+                          <Eye className="w-3.5 h-3.5 shrink-0" />
+                          <span className="hidden sm:inline">{t('openLiveDmBtn')}</span>
+                          <span className="sm:hidden">{language === 'bn' ? 'লাইভ দেখুন' : 'Live DM'}</span>
+                        </button>
+                      );
+                    })()}
                     <span className="text-[11px] sm:text-xs font-semibold text-slate-400 bg-slate-950 px-2 sm:px-2.5 py-1.5 rounded-xl border border-slate-800 shrink-0 whitespace-nowrap">
                       {chatMessages.length} {language === 'bn' ? 'টি বার্তা' : 'msgs'}
                     </span>
@@ -423,7 +449,7 @@ export function AdminChatAuditTab({
                               </span>
                             )}
                             {isFromTarget && (
-                              <span className="px-1.5 py-0.2 rounded-md bg-sky-500/20 text-sky-300 text-[9px] font-bold border border-sky-500/30">
+                              <span className="px-1.5 py-0.5 rounded-md bg-sky-500/20 text-sky-300 text-[9px] font-bold border border-sky-500/30">
                                 {language === 'bn' ? 'পর্যবেক্ষণকৃত ইউজার' : 'Target User'}
                               </span>
                             )}

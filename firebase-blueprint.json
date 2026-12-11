@@ -66,8 +66,8 @@
         },
         "photoURL": {
           "type": "string",
-          "description": "Avatar URL or preset avatar identifier",
-          "maxLength": 1000
+          "description": "Avatar URL, compressed data URI, or preset avatar identifier",
+          "maxLength": 25000
         },
         "about": {
           "type": "string",
@@ -202,8 +202,8 @@
         },
         "photoURL": {
           "type": "string",
-          "description": "Avatar URL or preset avatar identifier",
-          "maxLength": 1000
+          "description": "Avatar URL, compressed data URI, or preset avatar identifier",
+          "maxLength": 25000
         },
         "about": {
           "type": "string",
@@ -457,8 +457,8 @@
         },
         "senderPhoto": {
           "type": "string",
-          "description": "Avatar URL of author",
-          "maxLength": 1000
+          "description": "Avatar URL or compressed data URI of author",
+          "maxLength": 25000
         },
         "text": {
           "type": "string",
@@ -533,7 +533,7 @@
         },
         "reactions": {
           "type": "object",
-          "description": "Map of emoji keys to arrays of reacting user UIDs"
+          "description": "Bounded map (max 30 emoji keys) of emoji strings to arrays of reacting user UIDs"
         },
         "isEdited": {
           "type": "boolean",
@@ -936,10 +936,10 @@
         "chatId": { "type": "string", "maxLength": 128 },
         "callerId": { "type": "string", "maxLength": 128 },
         "callerName": { "type": "string", "maxLength": 100 },
-        "callerPhoto": { "type": "string", "maxLength": 1000 },
+        "callerPhoto": { "type": "string", "maxLength": 25000 },
         "calleeId": { "type": "string", "maxLength": 128 },
         "calleeName": { "type": "string", "maxLength": 100 },
-        "calleePhoto": { "type": "string", "maxLength": 1000 },
+        "calleePhoto": { "type": "string", "maxLength": 25000 },
         "type": { "type": "string", "enum": ["audio", "video"] },
         "status": { "type": "string", "enum": ["ringing", "answered", "declined", "ended", "missed"] },
         "offer": { "type": "object" },
@@ -1007,7 +1007,7 @@
         "userId": { "type": "string", "maxLength": 128 },
         "chatId": { "type": "string", "maxLength": 128 },
         "displayName": { "type": "string", "maxLength": 100 },
-        "photoURL": { "type": "string", "maxLength": 1000 },
+        "photoURL": { "type": "string", "maxLength": 25000 },
         "username": { "type": "string", "maxLength": 50 },
         "message": { "type": "string", "maxLength": 200 },
         "status": { "type": "string", "enum": ["pending", "approved", "declined"] },

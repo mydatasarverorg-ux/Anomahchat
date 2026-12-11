@@ -815,6 +815,18 @@ export async function cleanupFirestoreAfterBackup(
     // 3. Full chat room removal (only when mode === 'full_chat_rooms' and room emptied)
     if (options.mode === 'full_chat_rooms' && !result.quotaHit) {
       try {
+        const joinReqSnap = await getDocs(collection(db, 'chats', chatDoc.id, 'join_requests')).catch(() => null);
+        if (joinReqSnap && joinReqSnap.size > 0) {
+          const jrRes = await deleteDocListInBatches(joinReqSnap.docs);
+          if (jrRes.quotaHit) {
+            result.quotaHit = true;
+            break;
+          }
+        }
+        const chatRoomData = chatDoc.data() as ChatRoom;
+        if (chatRoomData.type === 'group' && chatRoomData.visibility === 'public') {
+          await deleteDoc(doc(db, 'public_groups', chatDoc.id)).catch(() => {});
+        }
         await deleteDoc(doc(db, 'chats', chatDoc.id));
         result.deletedChatRooms += 1;
       } catch (err) {
@@ -838,6 +850,8 @@ export async function cleanupFirestoreAfterBackup(
 }
 
 const VALID_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
+const SAFE_RESTORE_MEDIA_URL_REGEX =
+  /^data:(image\/(jpeg|jpg|png|webp|gif)|audio\/[a-zA-Z0-9.+_-]+)(;[a-zA-Z0-9=+._ -]+)*;base64,[A-Za-z0-9+/=]+$/;
 
 function sanitizeChatRoomForRestore(raw: ChatRoom): Record<string, unknown> | null {
   if (!raw?.id || !VALID_ID_REGEX.test(raw.id)) return null;
@@ -917,7 +931,13 @@ function sanitizeMessageForRestore(raw: ChatMessage, chatId: string): Record<str
   };
 
   if (typeof raw.senderPhoto === 'string') clean.senderPhoto = raw.senderPhoto.slice(0, 1000);
-  if (typeof raw.mediaUrl === 'string' && raw.mediaUrl.length <= 950000) clean.mediaUrl = raw.mediaUrl;
+  if (
+    typeof raw.mediaUrl === 'string' &&
+    raw.mediaUrl.length <= 950000 &&
+    (raw.mediaUrl === '' || SAFE_RESTORE_MEDIA_URL_REGEX.test(raw.mediaUrl))
+  ) {
+    clean.mediaUrl = raw.mediaUrl;
+  }
   if (typeof raw.audioDuration === 'number') clean.audioDuration = raw.audioDuration;
   if (typeof raw.callId === 'string') clean.callId = raw.callId.slice(0, 128);
   if (typeof raw.callerId === 'string') clean.callerId = raw.callerId.slice(0, 128);
@@ -933,7 +953,10 @@ function sanitizeMessageForRestore(raw: ChatMessage, chatId: string): Record<str
   if (typeof raw.replyToText === 'string') clean.replyToText = raw.replyToText.slice(0, 300);
   if (typeof raw.replyToSender === 'string') clean.replyToSender = raw.replyToSender.slice(0, 100);
   if (raw.replyToType && validTypes.includes(raw.replyToType)) clean.replyToType = raw.replyToType;
-  if (raw.reactions && typeof raw.reactions === 'object') clean.reactions = raw.reactions;
+  if (raw.reactions && typeof raw.reactions === 'object') {
+    const entries = Object.entries(raw.reactions).slice(0, 30);
+    clean.reactions = Object.fromEntries(entries);
+  }
   if (typeof raw.isEdited === 'boolean') clean.isEdited = raw.isEdited;
   if (typeof raw.editedAt === 'string') clean.editedAt = raw.editedAt.slice(0, 64);
 

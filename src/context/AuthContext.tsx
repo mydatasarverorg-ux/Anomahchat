@@ -30,6 +30,7 @@ import {
   scheduleAccountDeletion,
   restoreAccount,
   checkAccountDeletionStatus,
+  finalizeExpiredAccountDeletion,
   isUsernameAvailable,
   hashPhoneForDirectory,
 } from '../services/chatService';
@@ -40,11 +41,11 @@ import {
   type DeviceApprovalQrPayload,
 } from '../utils/accountShortcut';
 import { isNativeApkApp } from '../utils/appVersion';
+import { generateInitialAvatarDataUrl, sanitizeAvatarUrl } from '../utils/avatarUtils';
 import { isSuperAdmin, SUPER_ADMIN_EMAIL } from '../services/adminService';
 import { getCanonicalPhoneKey, validateMobileNumber } from '../utils/phoneUtils';
 import {
   claimPhoneSlot,
-  switchPhoneSlot,
   releasePhoneSlot,
   formatPhoneLimitError,
 } from '../services/phoneRegistryService';
@@ -779,14 +780,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             }
           } else {
             if (!profile.isBanned && profile.phoneNumber) {
-              await releasePhoneSlot(profile.userId, profile.phoneNumber);
+              await releasePhoneSlot(profile.userId, profile.phoneNumber).catch(() => {});
             }
-            await updateDoc(doc(db, 'users', profile.userId), { status: 'deleted' }).catch(() => {});
-            await syncDirectoryEntry(profile.userId, {
-              status: 'deleted',
-              phoneLookupHash: null,
-              username: deleteField(),
-            }).catch(() => {});
+            await finalizeExpiredAccountDeletion(profile).catch(() => {});
             await markDeviceSessionLoggedOut(profile.userId, currentDeviceId).catch(() => {});
             await signOut(auth);
             setIsAppLocked(false);
@@ -833,14 +829,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
         if (!verifyDeletionStatus(profile)) {
           if (!profile.isBanned && profile.phoneNumber) {
-            await releasePhoneSlot(profile.userId, profile.phoneNumber);
+            await releasePhoneSlot(profile.userId, profile.phoneNumber).catch(() => {});
           }
-          await updateDoc(doc(db, 'users', profile.userId), { status: 'deleted' }).catch(() => {});
-          await syncDirectoryEntry(profile.userId, {
-            status: 'deleted',
-            phoneLookupHash: null,
-            username: deleteField(),
-          }).catch(() => {});
+          await finalizeExpiredAccountDeletion(profile).catch(() => {});
           await signOut(auth);
           setIsAppLocked(false);
           return;
@@ -957,7 +948,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             uid: res.user.uid,
             displayName: cleanName,
             email: cleanEmail,
-            photoURL: `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(cleanName)}`,
+            photoURL: generateInitialAvatarDataUrl(cleanName, { randomColor: true }),
             phoneNumber: cleanPhone,
             username: cleanUsername,
           });
@@ -1037,14 +1028,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
         if (!verifyDeletionStatus(profile)) {
           if (!profile.isBanned && profile.phoneNumber) {
-            await releasePhoneSlot(profile.userId, profile.phoneNumber);
+            await releasePhoneSlot(profile.userId, profile.phoneNumber).catch(() => {});
           }
-          await updateDoc(doc(db, 'users', profile.userId), { status: 'deleted' }).catch(() => {});
-          await syncDirectoryEntry(profile.userId, {
-            status: 'deleted',
-            phoneLookupHash: null,
-            username: deleteField(),
-          }).catch(() => {});
+          await finalizeExpiredAccountDeletion(profile).catch(() => {});
           await signOut(auth);
           setIsAppLocked(false);
           return;
@@ -1235,14 +1221,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
         if (!verifyDeletionStatus(profile)) {
           if (!profile.isBanned && profile.phoneNumber) {
-            await releasePhoneSlot(profile.userId, profile.phoneNumber);
+            await releasePhoneSlot(profile.userId, profile.phoneNumber).catch(() => {});
           }
-          await updateDoc(doc(db, 'users', profile.userId), { status: 'deleted' }).catch(() => {});
-          await syncDirectoryEntry(profile.userId, {
-            status: 'deleted',
-            phoneLookupHash: null,
-            username: deleteField(),
-          }).catch(() => {});
+          await finalizeExpiredAccountDeletion(profile).catch(() => {});
           await signOut(auth);
           setIsAppLocked(false);
           return;
@@ -1533,8 +1514,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
 
+    const oldKey = getCanonicalPhoneKey(user.phoneNumber);
+    const isCanonicalChange = Boolean(oldKey && oldKey !== validation.canonicalKey);
+    const shouldReleaseOld = Boolean(user.phoneNumber && isCanonicalChange);
+
     try {
-      await switchPhoneSlot(user.userId, user.phoneNumber, cleanPhone, lang);
+      await claimPhoneSlot(user.userId, cleanPhone, lang);
     } catch (err) {
       const formatted = formatPhoneLimitError(err, lang);
       throw new Error(formatted || (err instanceof Error ? err.message : 'Unable to save mobile number.'));
@@ -1553,7 +1538,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       docUpdates.username = cleanUsername;
     }
 
-    await updateDoc(doc(db, 'users', user.userId), docUpdates);
+    try {
+      await updateDoc(doc(db, 'users', user.userId), docUpdates);
+    } catch (err) {
+      if (shouldReleaseOld || !user.phoneNumber) {
+        await releasePhoneSlot(user.userId, cleanPhone).catch(() => {});
+      }
+      throw err;
+    }
+
+    if (shouldReleaseOld) {
+      await releasePhoneSlot(user.userId, user.phoneNumber);
+    }
+
     const phoneLookupHash = discoverableByPhone ? await hashPhoneForDirectory(cleanPhone) : null;
     await syncDirectoryEntry(user.userId, {
       ...(cleanUsername && cleanUsername !== user.username ? { username: cleanUsername } : {}),
@@ -1605,6 +1602,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     let resolvedPhone: string | undefined = user.phoneNumber;
     let isCanonicalPhoneChange = false;
+    let claimedNewSlotPhone: string | null = null;
+    const previousPhone = user.phoneNumber;
     if (phoneNumber !== undefined && phoneNumber.trim()) {
       const validation = validateMobileNumber(phoneNumber, lang);
       if (!validation.valid) {
@@ -1647,7 +1646,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       try {
-        await switchPhoneSlot(user.userId, user.phoneNumber, resolvedPhone, lang);
+        await claimPhoneSlot(user.userId, resolvedPhone, lang);
+        if (isCanonicalPhoneChange || !previousPhone) {
+          claimedNewSlotPhone = resolvedPhone;
+        }
       } catch (err) {
         const formatted = formatPhoneLimitError(err, lang);
         throw new Error(formatted || (err instanceof Error ? err.message : 'Unable to update mobile number.'));
@@ -1659,7 +1661,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const cleanDisplayName = displayName.trim().slice(0, 100);
     const cleanAbout = about.trim().slice(0, 200);
-    const cleanPhoto = photoURL.trim().slice(0, 1000);
+    const cleanPhoto = sanitizeAvatarUrl(photoURL, cleanDisplayName, user.userId);
 
     const docUpdates: Record<string, unknown> = {
       displayName: cleanDisplayName,
@@ -1702,7 +1704,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    await updateDoc(userRef, docUpdates);
+    try {
+      await updateDoc(userRef, docUpdates);
+    } catch (err) {
+      if (claimedNewSlotPhone) {
+        await releasePhoneSlot(user.userId, claimedNewSlotPhone).catch(() => {});
+      }
+      throw err;
+    }
+
+    if (isCanonicalPhoneChange && previousPhone) {
+      await releasePhoneSlot(user.userId, previousPhone);
+    }
 
     if (auth.currentUser) {
       updateFirebaseProfile(auth.currentUser, {

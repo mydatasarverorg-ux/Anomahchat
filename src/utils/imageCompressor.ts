@@ -75,3 +75,71 @@ export async function compressImageForChat(
     reader.readAsDataURL(file);
   });
 }
+
+/**
+ * Center-crops and compresses a user gallery photo to a crisp compact square JPEG
+ * data URL (<= 20,000 chars) suitable for profile & directory avatar storage.
+ */
+export async function compressAvatarForProfile(file: File): Promise<string> {
+  if (!file.type || !file.type.startsWith('image/')) {
+    throw new Error('Please choose a valid image file.');
+  }
+
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => {
+        const srcSize = Math.min(img.width, img.height);
+        const sx = Math.max(0, Math.floor((img.width - srcSize) / 2));
+        const sy = Math.max(0, Math.floor((img.height - srcSize) / 2));
+
+        const trySizes = [192, 160, 128, 96];
+        const tryQualities = [0.78, 0.65, 0.52, 0.4];
+
+        for (const targetSize of trySizes) {
+          const canvas = document.createElement('canvas');
+          canvas.width = targetSize;
+          canvas.height = targetSize;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            reject(new Error('Canvas image processing is unavailable.'));
+            return;
+          }
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, targetSize, targetSize);
+          ctx.drawImage(img, sx, sy, srcSize, srcSize, 0, 0, targetSize, targetSize);
+
+          for (const q of tryQualities) {
+            const dataUrl = canvas.toDataURL('image/jpeg', q);
+            if (dataUrl.length <= 20000) {
+              resolve(dataUrl);
+              return;
+            }
+          }
+        }
+
+        // Last-resort ultra-compact 80x80 JPEG
+        const fallbackCanvas = document.createElement('canvas');
+        fallbackCanvas.width = 80;
+        fallbackCanvas.height = 80;
+        const fCtx = fallbackCanvas.getContext('2d');
+        if (!fCtx) {
+          reject(new Error('Unable to compress selected image.'));
+          return;
+        }
+        fCtx.fillStyle = '#ffffff';
+        fCtx.fillRect(0, 0, 80, 80);
+        fCtx.drawImage(img, sx, sy, srcSize, srcSize, 0, 0, 80, 80);
+        resolve(fallbackCanvas.toDataURL('image/jpeg', 0.45));
+      };
+
+      img.onerror = () => reject(new Error('Failed to load the selected image.'));
+      img.src = e.target?.result as string;
+    };
+
+    reader.onerror = () => reject(new Error('Failed to read the selected image.'));
+    reader.readAsDataURL(file);
+  });
+}
+

@@ -25,6 +25,11 @@ import {
   X,
 } from 'lucide-react';
 import { isSuperAdmin } from '../../services/adminService';
+import {
+  DEFAULT_DELETED_AVATAR,
+  generateInitialAvatarDataUrl,
+  isUserAccountDeleted,
+} from '../../utils/avatarUtils';
 import type {
   AdminSecuritySettings,
   AppSecuritySettings,
@@ -148,6 +153,7 @@ export function AdminModals({
   const isDossierSuperAdmin = Boolean(
     selectedDossierUser && isSuperAdmin(selectedDossierUser.email)
   );
+  const isDossierDeleted = isUserAccountDeleted(selectedDossierUser);
 
   useEffect(() => {
     if (!selectedDossierUser) return;
@@ -195,28 +201,53 @@ export function AdminModals({
             <div className="flex items-center gap-3 pb-3 border-b border-slate-800">
               <div className="relative">
                 <img
-                  src={selectedDossierUser.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${selectedDossierUser.userId}`}
-                  alt={selectedDossierUser.displayName}
+                  src={
+                    isDossierDeleted
+                      ? DEFAULT_DELETED_AVATAR
+                      : selectedDossierUser.photoURL ||
+                        generateInitialAvatarDataUrl(selectedDossierUser.displayName, {
+                          seed: selectedDossierUser.userId,
+                        })
+                  }
+                  alt={isDossierDeleted ? 'Deleted Account' : selectedDossierUser.displayName}
                   className="w-14 h-14 rounded-full object-cover border-2 border-emerald-500 bg-slate-800 shadow"
                 />
-                {selectedDossierUser.isOnline && (
+                {selectedDossierUser.isOnline && !isDossierDeleted && (
                   <span className="absolute bottom-0 right-0 w-3.5 h-3.5 bg-emerald-500 rounded-full border-2 border-slate-950" />
                 )}
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
-                  <h4 className="text-base font-bold text-white truncate">{selectedDossierUser.displayName}</h4>
+                  <h4 className="text-base font-bold text-white truncate">
+                    {isDossierDeleted
+                      ? language === 'bn'
+                        ? 'ডিলিট হওয়া অ্যাকাউন্ট'
+                        : 'Deleted Account'
+                      : selectedDossierUser.displayName}
+                  </h4>
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                      selectedDossierUser.isOnline ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400'
+                      isDossierDeleted
+                        ? 'bg-slate-800 text-slate-300'
+                        : selectedDossierUser.isOnline
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : 'bg-slate-800 text-slate-400'
                     }`}
                   >
-                    {selectedDossierUser.isOnline ? 'ONLINE' : 'OFFLINE'}
+                    {isDossierDeleted
+                      ? 'DELETED'
+                      : selectedDossierUser.isOnline
+                      ? 'ONLINE'
+                      : 'OFFLINE'}
                   </span>
                 </div>
-                <div className="text-xs text-slate-400 truncate">{selectedDossierUser.email}</div>
+                <div className="text-xs text-slate-400 truncate">
+                  {isDossierDeleted
+                    ? `UID: ${selectedDossierUser.userId}`
+                    : selectedDossierUser.email}
+                </div>
                 <div className="flex items-center gap-2.5 flex-wrap mt-0.5">
-                  {selectedDossierUser.username && (
+                  {!isDossierDeleted && selectedDossierUser.username && (
                     <span className="text-[11px] text-emerald-400 font-mono">@{selectedDossierUser.username}</span>
                   )}
                   {selectedDossierUser.phoneNumber && (
@@ -262,52 +293,65 @@ export function AdminModals({
                     </p>
                   )}
                 </div>
-                <button
-                  onClick={() => onConfirmUnban(selectedDossierUser)}
-                  className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 shadow shrink-0"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>{t('unsuspendUserBtn')}</span>
-                </button>
-              </div>
-            )}
-
-            <div className="bg-sky-950/40 border border-sky-500/30 rounded-2xl p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-sky-500/20 text-sky-400 flex items-center justify-center shrink-0">
-                  <MessageSquare className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <span className="text-xs font-bold text-white block truncate">
-                    {t('inspectUserChatsAction').replace('{name}', selectedDossierUser.displayName)}
-                  </span>
-                  <span className="text-[11px] text-slate-400 block truncate">
-                    {language === 'bn'
-                      ? 'কার সাথে কার সাথে চ্যাট আছে এবং বার্তাগুলো পর্যবেক্ষণ করুন'
-                      : 'Review all direct and group conversations with message history'}
-                  </span>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 flex-wrap shrink-0">
-                <button
-                  onClick={() => onInspectUserChats(selectedDossierUser)}
-                  className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold cursor-pointer transition flex items-center gap-1.5 border border-slate-700"
-                >
-                  <MessageSquare className="w-4 h-4 text-sky-400" />
-                  <span>{t('inspectUserChatsBtn')}</span>
-                </button>
-
-                {onEnterGhostMode && (
+                {!isDossierDeleted && (
                   <button
-                    onClick={() => onEnterGhostMode(selectedDossierUser)}
-                    className="px-3.5 py-2 bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white rounded-xl text-xs font-bold cursor-pointer transition shadow flex items-center gap-1.5"
+                    onClick={() => onConfirmUnban(selectedDossierUser)}
+                    className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 shadow shrink-0"
                   >
-                    <Eye className="w-4 h-4" />
-                    <span>{t('enterDmInboxBtn')}</span>
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>{t('unsuspendUserBtn')}</span>
                   </button>
                 )}
               </div>
-            </div>
+            )}
+
+            {isDossierDeleted ? (
+              <div className="bg-slate-950/70 border border-slate-800 rounded-2xl p-3.5 flex items-center gap-3 text-xs text-slate-400">
+                <ShieldOff className="w-5 h-5 text-slate-500 shrink-0" />
+                <span>
+                  {language === 'bn'
+                    ? 'এই অ্যাকাউন্টটি স্থায়ীভাবে ডিলিট হয়ে গেছে — ব্যক্তিগত প্রোফাইল তথ্য মুছে ফেলা হয়েছে এবং ডিএম ইনবক্স ও সক্রিয় নিয়ন্ত্রণ বন্ধ রাখা হয়েছে।'
+                    : 'Account permanently deleted — personal profile details are removed and DM inbox / active user controls are disabled.'}
+                </span>
+              </div>
+            ) : (
+              <div className="bg-sky-950/40 border border-sky-500/30 rounded-2xl p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-sky-500/20 text-sky-400 flex items-center justify-center shrink-0">
+                    <MessageSquare className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <span className="text-xs font-bold text-white block truncate">
+                      {t('inspectUserChatsAction').replace('{name}', selectedDossierUser.displayName)}
+                    </span>
+                    <span className="text-[11px] text-slate-400 block truncate">
+                      {language === 'bn'
+                        ? 'কার সাথে কার সাথে চ্যাট আছে এবং বার্তাগুলো পর্যবেক্ষণ করুন'
+                        : 'Review all direct and group conversations with message history'}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 flex-wrap shrink-0">
+                  <button
+                    onClick={() => onInspectUserChats(selectedDossierUser)}
+                    className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold cursor-pointer transition flex items-center gap-1.5 border border-slate-700"
+                  >
+                    <MessageSquare className="w-4 h-4 text-sky-400" />
+                    <span>{t('inspectUserChatsBtn')}</span>
+                  </button>
+
+                  {onEnterGhostMode && (
+                    <button
+                      onClick={() => onEnterGhostMode(selectedDossierUser)}
+                      className="px-3.5 py-2 bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white rounded-xl text-xs font-bold cursor-pointer transition shadow flex items-center gap-1.5"
+                    >
+                      <Eye className="w-4 h-4" />
+                      <span>{t('enterDmInboxBtn')}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
               <div className="bg-slate-950/70 p-3 rounded-xl border border-slate-800">
@@ -488,27 +532,27 @@ export function AdminModals({
                                   {sibling ? sibling.displayName : `UID: ${linkedUid.slice(0, 12)}...`}
                                 </span>
                                 {isCurrent && (
-                                  <span className="px-1.5 py-0.2 rounded bg-sky-500/20 text-sky-300 text-[9px] font-bold">
+                                  <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 text-[9px] font-bold">
                                     {language === 'bn' ? 'বর্তমান' : 'CURRENT'}
                                   </span>
                                 )}
                                 {!sibling && (
-                                  <span className="px-1.5 py-0.2 rounded bg-slate-700 text-slate-300 text-[9px] font-bold">
+                                  <span className="px-1.5 py-0.5 rounded bg-slate-700 text-slate-300 text-[9px] font-bold">
                                     {language === 'bn' ? 'অরফান UID' : 'ORPHAN UID'}
                                   </span>
                                 )}
                                 {sibling?.status === 'scheduled_for_deletion' && (
-                                  <span className="px-1.5 py-0.2 rounded bg-orange-500/20 text-orange-300 text-[9px] font-bold">
+                                  <span className="px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-300 text-[9px] font-bold">
                                     {language === 'bn' ? 'ডিলিট পেন্ডিং' : 'PENDING DELETE'}
                                   </span>
                                 )}
                                 {sibling?.status === 'deleted' && (
-                                  <span className="px-1.5 py-0.2 rounded bg-slate-700 text-slate-300 text-[9px] font-bold">
+                                  <span className="px-1.5 py-0.5 rounded bg-slate-700 text-slate-300 text-[9px] font-bold">
                                     {language === 'bn' ? 'ডিলিট' : 'DELETED'}
                                   </span>
                                 )}
                                 {isLinkedBanned && (
-                                  <span className="px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-300 text-[9px] font-bold">
+                                  <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[9px] font-bold">
                                     {language === 'bn' ? 'ব্যানড' : 'BANNED'}
                                   </span>
                                 )}
@@ -769,11 +813,11 @@ export function AdminModals({
                             <span className="font-semibold text-white truncate max-w-[160px]">
                               {sess.deviceLabel}
                             </span>
-                            <span className="px-1.5 py-0.2 rounded bg-slate-800 text-slate-300 text-[9px] font-mono">
+                            <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[9px] font-mono">
                               {rtBadge}
                             </span>
                             <span
-                              className={`px-1.5 py-0.2 rounded text-[9px] font-bold ${
+                              className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
                                 sess.status === 'active'
                                   ? 'bg-emerald-500/20 text-emerald-300'
                                   : sess.status === 'pending_approval'
@@ -786,12 +830,12 @@ export function AdminModals({
                               {sess.status.toUpperCase()}
                             </span>
                             {sess.isPrimaryTrusted && sess.status === 'active' && (
-                              <span className="px-1.5 py-0.2 rounded bg-sky-500/15 text-sky-300 border border-sky-500/25 text-[9px] font-bold">
+                              <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/25 text-[9px] font-bold">
                                 TRUSTED
                               </span>
                             )}
                             {sess.adminAlertPending && sess.status === 'active' && (
-                              <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[9px] font-bold">
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[9px] font-bold">
                                 NEW ALERT
                               </span>
                             )}

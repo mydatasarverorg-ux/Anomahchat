@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { CallSession, UserProfile } from '../types/chat';
 import { useLanguage } from '../context/LanguageContext';
 import { sounds } from '../utils/audioEffects';
+import { generateInitialAvatarDataUrl } from '../utils/avatarUtils';
 import {
   RTC_ICE_CONFIG,
   createCallSignal,
@@ -397,12 +398,20 @@ export function CallModal({ session, currentUser, onEndCall }: CallModalProps) {
 
     return () => {
       mounted = false;
+      if (closeTimeoutRef.current) {
+        clearTimeout(closeTimeoutRef.current);
+        closeTimeoutRef.current = null;
+      }
       if (!endedRef.current) {
         endedRef.current = true;
         const cid = callIdRef.current;
         if (cid && session.chatId && session.role === 'caller') {
-          recordCallLogOnce('ended');
-          updateCallSignalStatus(session.chatId, cid, 'ended');
+          try {
+            recordCallLogOnce('ended');
+          } catch {
+            // ignore unmount log failures
+          }
+          Promise.resolve(updateCallSignalStatus(session.chatId, cid, 'ended')).catch(() => {});
           cleanupCallIceCandidates(session.chatId, cid).catch(() => {});
         }
       }
@@ -545,7 +554,10 @@ export function CallModal({ session, currentUser, onEndCall }: CallModalProps) {
               {!hasRemoteVideo && (
                 <div className="text-center p-4">
                   <img
-                    src={session.recipientPhoto || `https://api.dicebear.com/7.x/bottts/svg?seed=${session.partnerId}`}
+                    src={
+                      session.recipientPhoto ||
+                      generateInitialAvatarDataUrl(session.recipientName, { seed: session.partnerId })
+                    }
                     alt={session.recipientName}
                     className="w-20 h-20 rounded-full mx-auto mb-2 border border-slate-600 object-cover"
                   />
@@ -568,7 +580,10 @@ export function CallModal({ session, currentUser, onEndCall }: CallModalProps) {
             <div className="relative">
               <div className="w-32 h-32 rounded-full overflow-hidden border-4 border-emerald-500/50 shadow-2xl relative">
                 <img
-                  src={session.recipientPhoto || `https://api.dicebear.com/7.x/bottts/svg?seed=${session.partnerId}`}
+                  src={
+                    session.recipientPhoto ||
+                    generateInitialAvatarDataUrl(session.recipientName, { seed: session.partnerId })
+                  }
                   alt={session.recipientName}
                   className="w-full h-full object-cover"
                 />

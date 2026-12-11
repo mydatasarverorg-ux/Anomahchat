@@ -4,8 +4,6 @@ import { useLanguage } from '../context/LanguageContext';
 import { useModalHistory } from '../hooks/useModalHistory';
 import {
   MessageSquare,
-  Globe,
-  Shield,
   CheckCircle2,
   AlertCircle,
   ArrowRight,
@@ -28,6 +26,7 @@ import {
   extractReadableFirestoreError,
 } from '../services/adminService';
 import { validateMobileNumber, extractPhoneDigits } from '../utils/phoneUtils';
+import { generateInitialAvatarDataUrl } from '../utils/avatarUtils';
 import {
   getSavedDeviceAccounts,
   removeSavedDeviceAccount,
@@ -215,12 +214,13 @@ export function LoginScreen() {
   const activeError = localError || authError;
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col items-center justify-center p-3 md:p-6 relative safe-area-container">
-      {/* Top Bar Quick Language Switcher */}
-      <div className="w-full max-w-4xl flex justify-end mb-2.5 px-2">
+    <div className="min-h-screen bg-slate-950 chat-canvas-pattern text-slate-100 flex flex-col items-center justify-between p-4 sm:p-6 relative safe-area-container">
+      {/* Top Language Toggle */}
+      <div className="w-full max-w-md flex justify-end pt-1">
         <div className="inline-flex items-center gap-1 bg-slate-900 border border-slate-800 p-1 rounded-xl shadow-xs">
           <Languages className="w-3.5 h-3.5 text-emerald-400 ml-1.5" />
           <button
+            type="button"
             onClick={() => setLanguage('en')}
             className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
               language === 'en'
@@ -231,6 +231,7 @@ export function LoginScreen() {
             English
           </button>
           <button
+            type="button"
             onClick={() => setLanguage('bn')}
             className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
               language === 'bn'
@@ -243,64 +244,23 @@ export function LoginScreen() {
         </div>
       </div>
 
-      <div className="w-full max-w-4xl bg-slate-900 border border-slate-800 rounded-3xl shadow-xl overflow-hidden grid grid-cols-1 md:grid-cols-2">
-        
-        {/* Left Branding Showcase */}
-        <div className="p-6 md:p-10 bg-slate-950/60 flex flex-col justify-between border-b md:border-b-0 md:border-r border-slate-800">
-          <div>
-            <span className="text-[11px] font-semibold text-emerald-400 uppercase tracking-wider block mb-4">
-              {t('loginHeroBadge')}
-            </span>
-
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-12 h-12 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-xs shrink-0">
-                <MessageSquare className="w-6 h-6 text-white" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h1 className="text-2xl font-bold tracking-tight text-white">{t('appName')}</h1>
-                  <span className="text-xs text-slate-400 font-mono font-medium">
-                    {t('versionBadge')}
-                  </span>
-                </div>
-                <p className="text-xs text-emerald-400 font-medium">{t('ownedBy')}</p>
-              </div>
-            </div>
-
-            <p className="text-slate-300 text-xs md:text-sm leading-relaxed mb-6">
-              {t('loginTagline')}
-            </p>
-
-            <div className="space-y-3">
-              <div className="flex items-start gap-2.5 text-xs text-slate-300">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                <span><strong>{t('loginFeature1Title')}:</strong> {t('loginFeature1Desc')}</span>
-              </div>
-              <div className="flex items-start gap-2.5 text-xs text-slate-300">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                <span><strong>{t('loginFeature2Title')}:</strong> {t('loginFeature2Desc')}</span>
-              </div>
-              <div className="flex items-start gap-2.5 text-xs text-slate-300">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                <span><strong>{t('loginFeature3Title')}:</strong> {t('loginFeature3Desc')}</span>
-              </div>
-            </div>
+      {/* Centered Messenger Sign-In Column */}
+      <div className="w-full max-w-[440px] my-auto py-6">
+        {/* Clean Brand Header */}
+        <div className="text-center mb-6">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-lg shadow-emerald-600/20 mb-3.5">
+            <MessageSquare className="w-7 h-7" />
           </div>
-
-          <div className="mt-6 pt-5 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
-            <span className="flex items-center gap-1.5">
-              <Globe className="w-3.5 h-3.5 text-slate-400" /> By Mahi Muhtasim
-            </span>
-            <span className="flex items-center gap-1.5">
-              <Shield className="w-3.5 h-3.5 text-emerald-400" /> {t('versionBadge')}
-            </span>
-          </div>
+          <h1 className="text-2xl font-bold tracking-tight text-white">{t('appName')}</h1>
+          <p className="text-xs sm:text-[13px] text-slate-400 mt-1.5 max-w-xs mx-auto leading-relaxed">
+            {t('loginTagline')}
+          </p>
         </div>
 
-        {/* Right Authentication Form */}
-        <div className="p-6 md:p-8 flex flex-col justify-center">
+        {/* Auth Card */}
+        <div className="w-full bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl p-5 sm:p-7">
           {/* Sign In / Create Account Switcher */}
-          <div className="grid grid-cols-2 p-1.5 bg-slate-800/90 rounded-2xl mb-4 border border-slate-700/70">
+          <div className="grid grid-cols-2 p-1 bg-slate-950/70 rounded-2xl mb-5 border border-slate-800">
             <button
               type="button"
               onClick={() => {
@@ -308,9 +268,9 @@ export function LoginScreen() {
                 setLocalError(null);
                 clearAuthError();
               }}
-              className={`py-2 text-xs font-semibold rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5 ${
+              className={`py-2.5 text-xs font-semibold rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5 ${
                 authMode === 'email-signin'
-                  ? 'bg-emerald-600 text-white shadow-md'
+                  ? 'bg-emerald-600 text-white shadow-sm'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
@@ -325,9 +285,9 @@ export function LoginScreen() {
                 setLocalError(null);
                 clearAuthError();
               }}
-              className={`py-2 text-xs font-semibold rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5 ${
+              className={`py-2.5 text-xs font-semibold rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5 ${
                 authMode === 'email-signup'
-                  ? 'bg-emerald-600 text-white shadow-md'
+                  ? 'bg-emerald-600 text-white shadow-sm'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
@@ -338,16 +298,16 @@ export function LoginScreen() {
 
           {/* Quick-Tap Saved Accounts on This Device (Zero passwords stored) */}
           {authMode === 'email-signin' && savedAccounts.length > 0 && !selectedSavedAccount && (
-            <div className="mb-4 space-y-2">
-              <div className="flex items-center justify-between text-[11px] text-slate-400 px-0.5">
+            <div className="mb-5 space-y-2">
+              <div className="flex items-center justify-between text-xs text-slate-400 px-0.5">
                 <span className="font-semibold text-slate-300">
-                  {language === 'bn' ? 'এই ডিভাইসে সেভ করা অ্যাকাউন্ট' : 'Quick Sign-In on This Device'}
+                  {language === 'bn' ? 'আগের অ্যাকাউন্ট দিয়ে দ্রুত ঢুকুন' : 'Saved on this device'}
                 </span>
-                <span className="text-[10px]">
-                  {language === 'bn' ? 'ট্যাপ করে দ্রুত ঢুকুন' : 'Tap to continue'}
+                <span className="text-[11px]">
+                  {language === 'bn' ? 'ট্যাপ করুন' : 'Tap to continue'}
                 </span>
               </div>
-              <div className="space-y-1.5 max-h-36 overflow-y-auto pr-0.5">
+              <div className="space-y-1.5 max-h-40 overflow-y-auto pr-0.5">
                 {savedAccounts.map((acc) => (
                   <div
                     key={acc.userId}
@@ -369,8 +329,8 @@ export function LoginScreen() {
                           setMagicLinkMode(false);
                           setInfoMessage(
                             language === 'bn'
-                              ? 'Magic Link বর্তমানে বন্ধ রয়েছে। পাসওয়ার্ড দিয়ে লগইন করুন, পাসওয়ার্ড না থাকলে "Forgot Password?" থেকে পাসওয়ার্ড সেট করুন অথবা Google ব্যবহার করুন।'
-                              : 'Magic Link is currently disabled. Sign in with your password, tap "Forgot Password?" to set one, or use Google.'
+                              ? 'ম্যাজিক লিংক বর্তমানে বন্ধ আছে। পাসওয়ার্ড দিয়ে লগইন করুন বা "Forgot Password?" ব্যবহার করুন।'
+                              : 'Magic Link is currently off. Sign in with your password, or use "Forgot Password?" or Google.'
                           );
                           setTimeout(() => passwordInputRef.current?.focus(), 60);
                         }
@@ -382,16 +342,19 @@ export function LoginScreen() {
                         setTimeout(() => passwordInputRef.current?.focus(), 60);
                       }
                     }}
-                    className="flex items-center gap-2.5 p-2 rounded-xl bg-slate-950/80 hover:bg-slate-800/90 border border-slate-800 hover:border-emerald-500/50 transition cursor-pointer group"
+                    className="flex items-center gap-3 p-2.5 rounded-2xl bg-slate-950/60 hover:bg-slate-800/80 border border-slate-800 hover:border-emerald-500/40 transition cursor-pointer group"
                   >
                     <img
-                      src={acc.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${acc.userId}`}
+                      src={
+                        acc.photoURL ||
+                        generateInitialAvatarDataUrl(acc.displayName, { seed: acc.userId })
+                      }
                       alt={acc.displayName}
-                      className="w-8 h-8 rounded-full object-cover bg-slate-800 border border-slate-700 shrink-0"
+                      className="w-9 h-9 rounded-full object-cover bg-slate-800 border border-slate-700 shrink-0"
                     />
                     <div className="min-w-0 flex-1">
-                      <div className="text-xs font-bold text-white truncate">{acc.displayName}</div>
-                      <div className="text-[10px] text-slate-400 truncate">
+                      <div className="text-[13px] font-semibold text-white truncate">{acc.displayName}</div>
+                      <div className="text-[11px] text-slate-400 truncate">
                         {acc.maskedEmail} ·{' '}
                         {acc.provider === 'google'
                           ? 'Google'
@@ -411,10 +374,10 @@ export function LoginScreen() {
                         const next = removeSavedDeviceAccount(acc.userId);
                         setSavedAccounts(next);
                       }}
-                      title={language === 'bn' ? 'ডিভাইস থেকে মুছুন' : 'Remove from device'}
-                      className="p-1 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer shrink-0"
+                      title={language === 'bn' ? 'ডিভাইস থেকে সরান' : 'Remove from device'}
+                      className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer shrink-0"
                     >
-                      <X className="w-3.5 h-3.5" />
+                      <X className="w-4 h-4" />
                     </button>
                   </div>
                 ))}
@@ -424,16 +387,16 @@ export function LoginScreen() {
 
           {/* Notifications */}
           {infoMessage && (
-            <div className="mb-3 p-3 bg-emerald-950/80 border border-emerald-500/50 rounded-xl text-xs text-emerald-200 flex items-start gap-2 animate-in fade-in">
+            <div className="mb-4 p-3 bg-emerald-950/60 border border-emerald-500/40 rounded-2xl text-xs text-emerald-200 flex items-start gap-2.5 animate-in fade-in">
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-              <div className="flex-1">{infoMessage}</div>
+              <div className="flex-1 leading-relaxed">{infoMessage}</div>
             </div>
           )}
 
           {activeError && (
-            <div className="mb-3 p-3 bg-red-950/80 border border-red-500/50 rounded-xl text-xs text-red-200 flex items-start gap-2 animate-in fade-in">
+            <div className="mb-4 p-3 bg-red-950/60 border border-red-500/40 rounded-2xl text-xs text-red-200 flex items-start gap-2.5 animate-in fade-in">
               <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-              <div className="flex-1">
+              <div className="flex-1 leading-relaxed">
                 <p>{activeError}</p>
                 <button
                   type="button"
@@ -441,7 +404,7 @@ export function LoginScreen() {
                     setLocalError(null);
                     clearAuthError();
                   }}
-                  className="mt-0.5 text-[11px] underline text-red-300 hover:text-white cursor-pointer"
+                  className="mt-1 text-[11px] underline text-red-300 hover:text-white cursor-pointer"
                 >
                   {t('close')}
                 </button>
@@ -450,11 +413,11 @@ export function LoginScreen() {
           )}
 
           {/* Email Auth Form */}
-          <form onSubmit={handleSubmit} className="space-y-3 mb-3">
+          <form onSubmit={handleSubmit} className="space-y-3.5 mb-4">
             {authMode === 'email-signup' && (
               <>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                     {t('loginFullNameLabel')} <span className="text-emerald-400">*</span>
                   </label>
                   <div className="relative">
@@ -465,15 +428,15 @@ export function LoginScreen() {
                       placeholder={language === 'bn' ? 'যেমন: আপনার নাম' : 'e.g. John Doe'}
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      className="w-full pl-10 pr-3 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition"
+                      className="w-full min-h-[42px] pl-10 pr-3.5 py-2.5 bg-slate-800/80 border border-slate-700/80 rounded-xl text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition"
                       maxLength={100}
                     />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                    <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                       {language === 'bn' ? 'মোবাইল নম্বর' : 'Mobile Number'} <span className="text-emerald-400">*</span>
                     </label>
                     <div className="relative">
@@ -484,19 +447,14 @@ export function LoginScreen() {
                         placeholder="+880 1XXX-XXXXXX"
                         value={signupPhone}
                         onChange={(e) => setSignupPhone(e.target.value)}
-                        className="w-full pl-9 pr-3 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition"
+                        className="w-full min-h-[42px] pl-9 pr-3 py-2.5 bg-slate-800/80 border border-slate-700/80 rounded-xl text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition"
                         maxLength={50}
                       />
                     </div>
-                    <p className="text-[10px] text-slate-400 mt-1">
-                      {language === 'bn'
-                        ? 'একই নম্বরে সর্বোচ্চ ৩টি অ্যাকাউন্ট খোলা যাবে (ভুয়া নম্বর গ্রহণযোগ্য নয়)'
-                        : 'Max 3 accounts per number · Fake numbers blocked'}
-                    </p>
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                    <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                       {t('loginUsernameLabel')}
                     </label>
                     <div className="relative">
@@ -506,26 +464,36 @@ export function LoginScreen() {
                         placeholder="username"
                         value={signupUsername}
                         onChange={(e) => setSignupUsername(e.target.value.replace(/\s+/g, ''))}
-                        className="w-full pl-9 pr-3 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition"
+                        className="w-full min-h-[42px] pl-9 pr-3 py-2.5 bg-slate-800/80 border border-slate-700/80 rounded-xl text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition"
                         maxLength={50}
                       />
                     </div>
                   </div>
                 </div>
+                <p className="text-[11px] text-slate-400 -mt-1.5">
+                  {language === 'bn'
+                    ? 'একই মোবাইল নম্বরে সর্বোচ্চ ৩টি অ্যাকাউন্ট খোলা যাবে।'
+                    : 'Up to 3 accounts allowed per mobile number.'}
+                </p>
               </>
             )}
 
             {selectedSavedAccount && authMode === 'email-signin' ? (
-              <div className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-emerald-950/30 border border-emerald-500/40">
-                <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex items-center justify-between gap-2.5 p-3 rounded-2xl bg-emerald-950/30 border border-emerald-500/35">
+                <div className="flex items-center gap-3 min-w-0">
                   <img
-                    src={selectedSavedAccount.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${selectedSavedAccount.userId}`}
+                    src={
+                      selectedSavedAccount.photoURL ||
+                      generateInitialAvatarDataUrl(selectedSavedAccount.displayName, {
+                        seed: selectedSavedAccount.userId,
+                      })
+                    }
                     alt={selectedSavedAccount.displayName}
-                    className="w-9 h-9 rounded-full object-cover border border-emerald-500/40 bg-slate-800 shrink-0"
+                    className="w-10 h-10 rounded-full object-cover border border-emerald-500/40 bg-slate-800 shrink-0"
                   />
                   <div className="min-w-0">
-                    <div className="text-xs font-bold text-white truncate">{selectedSavedAccount.displayName}</div>
-                    <div className="text-[11px] text-emerald-300/80 truncate">{selectedSavedAccount.maskedEmail}</div>
+                    <div className="text-[13px] font-bold text-white truncate">{selectedSavedAccount.displayName}</div>
+                    <div className="text-[11px] text-emerald-300/85 truncate">{selectedSavedAccount.maskedEmail}</div>
                   </div>
                 </div>
                 <button
@@ -535,14 +503,14 @@ export function LoginScreen() {
                     setEmail('');
                     setPassword('');
                   }}
-                  className="text-[11px] text-slate-300 hover:text-white underline shrink-0 cursor-pointer"
+                  className="text-xs text-slate-300 hover:text-white underline shrink-0 cursor-pointer"
                 >
-                  {language === 'bn' ? 'অন্য অ্যাকাউন্ট' : 'Switch'}
+                  {language === 'bn' ? 'বদলান' : 'Switch'}
                 </button>
               </div>
             ) : (
               <div>
-                <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                   {t('loginEmailLabel')}
                 </label>
                 <div className="relative">
@@ -553,7 +521,7 @@ export function LoginScreen() {
                     placeholder="name@example.com"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="w-full pl-10 pr-3 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition"
+                    className="w-full min-h-[42px] pl-10 pr-3.5 py-2.5 bg-slate-800/80 border border-slate-700/80 rounded-xl text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition"
                   />
                 </div>
               </div>
@@ -562,8 +530,8 @@ export function LoginScreen() {
             {/* Password Field (Hidden when using Passwordless Magic Link mode) */}
             {!(authMode === 'email-signin' && magicLinkMode && publicAuthFlags.enableMagicLinkLogin) ? (
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-[11px] font-semibold text-slate-300">
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-semibold text-slate-300">
                     {t('loginPasswordLabel')}{' '}
                     {authMode === 'email-signup' && (
                       <span className="text-slate-400 font-normal">(min 6)</span>
@@ -580,7 +548,7 @@ export function LoginScreen() {
                         }
                         setShowForgotModal(true);
                       }}
-                      className="text-[10px] text-emerald-400 hover:text-emerald-300 underline cursor-pointer"
+                      className="text-[11px] text-emerald-400 hover:text-emerald-300 hover:underline cursor-pointer"
                     >
                       {t('loginForgotPasswordBtn')}
                     </button>
@@ -595,36 +563,36 @@ export function LoginScreen() {
                     placeholder="••••••••"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="w-full pl-10 pr-10 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition"
+                    className="w-full min-h-[42px] pl-10 pr-10 py-2.5 bg-slate-800/80 border border-slate-700/80 rounded-xl text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition"
                     minLength={authMode === 'email-signup' ? 6 : undefined}
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 cursor-pointer p-0.5"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 cursor-pointer p-1"
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
               </div>
             ) : (
-              <div className="p-3 rounded-xl bg-emerald-950/35 border border-emerald-500/35 text-[11px] text-emerald-200/90 space-y-1">
-                <div className="flex items-center gap-1.5 font-bold text-emerald-300">
+              <div className="p-3.5 rounded-2xl bg-emerald-950/35 border border-emerald-500/30 text-xs text-emerald-200/90 space-y-1">
+                <div className="flex items-center gap-1.5 font-semibold text-emerald-300">
                   <Sparkles className="w-3.5 h-3.5 shrink-0" />
                   <span>
                     {language === 'bn'
-                      ? 'পাসওয়ার্ড ছাড়াই ইমেইল ম্যাজিক লিংক লগইন'
-                      : 'Passwordless Email Magic Link'}
+                      ? 'পাসওয়ার্ড ছাড়াই ইমেইল ম্যাজিক লিংক'
+                      : 'Passwordless Email Sign-In Link'}
                   </span>
                 </div>
-                <p className="text-[10px] text-slate-300 leading-relaxed">
+                <p className="text-[11px] text-slate-300 leading-relaxed">
                   {magicLinkSentTo
                     ? language === 'bn'
-                      ? `${magicLinkSentTo} ইনবক্সে যাওয়া লিংকে ক্লিক করলেই সরাসরি লগইন হয়ে যাবে। না পেলে Spam/Promotions ফোল্ডার দেখুন।`
-                      : `Tap the one-click link sent to ${magicLinkSentTo}. Check Spam/Promotions if needed.`
+                      ? `${magicLinkSentTo} ইনবক্সে পাঠানো লিংকে ট্যাপ করলেই লগইন হবে (না পেলে Spam দেখুন)।`
+                      : `Tap the one-click link sent to ${magicLinkSentTo} (check Spam if needed).`
                     : language === 'bn'
-                    ? 'আপনার ইমেইলে একটি সুরক্ষিত ওয়ান-টাইম লগইন লিংক পাঠানো হবে। কোনো পাসওয়ার্ড টাইপ করতে হবে না।'
-                    : 'We will email a secure one-time sign-in link to your inbox—no password needed.'}
+                    ? 'আপনার ইমেইলে একটি সুরক্ষিত ওয়ান-টাইম লগইন লিংক পাঠানো হবে।'
+                    : 'We will email you a secure one-time sign-in link—no password needed.'}
                 </p>
               </div>
             )}
@@ -640,24 +608,24 @@ export function LoginScreen() {
                     setLocalError(null);
                     clearAuthError();
                   }}
-                  className="text-[11px] font-semibold text-emerald-400 hover:text-emerald-300 inline-flex items-center gap-1.5 cursor-pointer transition"
+                  className="text-xs font-medium text-emerald-400 hover:text-emerald-300 inline-flex items-center gap-1.5 cursor-pointer transition"
                 >
                   {magicLinkMode ? (
                     <>
-                      <Lock className="w-3 h-3" />
+                      <Lock className="w-3.5 h-3.5" />
                       <span>
                         {language === 'bn'
-                          ? 'পাসওয়ার্ড দিয়ে লগইনে ফিরে যান'
+                          ? 'পাসওয়ার্ড দিয়ে লগইন করুন'
                           : 'Use Password Instead'}
                       </span>
                     </>
                   ) : (
                     <>
-                      <Sparkles className="w-3 h-3" />
+                      <Sparkles className="w-3.5 h-3.5" />
                       <span>
                         {language === 'bn'
-                          ? 'পাসওয়ার্ড ছাড়া Magic Link দিয়ে লগইন করুন'
-                          : 'Sign In with Email Magic Link (No Password)'}
+                          ? 'পাসওয়ার্ড ছাড়া ম্যাজিক লিংক দিয়ে ঢুকুন'
+                          : 'Sign In with Email Magic Link'}
                       </span>
                     </>
                   )}
@@ -667,7 +635,7 @@ export function LoginScreen() {
 
             {/* Opt-in Remember Account Card (Passwordless Quick-Tap) */}
             {!selectedSavedAccount && (
-              <label className="flex items-center gap-2 text-[11px] text-slate-400 cursor-pointer select-none pt-0.5">
+              <label className="flex items-center gap-2.5 text-xs text-slate-400 cursor-pointer select-none pt-0.5">
                 <input
                   type="checkbox"
                   checked={rememberDevice}
@@ -676,8 +644,8 @@ export function LoginScreen() {
                 />
                 <span>
                   {language === 'bn'
-                    ? 'দ্রুত লগইনের জন্য এই ডিভাইসে অ্যাকাউন্ট মনে রাখুন (পাসওয়ার্ড নয়)'
-                    : 'Save account card on this device (no password stored)'}
+                    ? 'দ্রুত লগইনের জন্য এই ডিভাইসে মনে রাখুন'
+                    : 'Remember my account on this device'}
                 </span>
               </label>
             )}
@@ -686,7 +654,7 @@ export function LoginScreen() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-3 px-4 bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/30 transition cursor-pointer disabled:opacity-50 mt-2"
+              className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-[13px] font-semibold flex items-center justify-center gap-2 shadow-sm transition cursor-pointer disabled:opacity-50 mt-2 active:scale-[0.99]"
             >
               {loading ? (
                 <>
@@ -695,15 +663,15 @@ export function LoginScreen() {
                 </>
               ) : authMode === 'email-signin' && magicLinkMode && publicAuthFlags.enableMagicLinkLogin ? (
                 <>
-                  <Sparkles className="w-3.5 h-3.5" />
+                  <Sparkles className="w-4 h-4" />
                   <span>
                     {magicLinkSentTo
                       ? language === 'bn'
                         ? 'আবার ম্যাজিক লিংক পাঠান'
-                        : 'Resend Magic Login Link'
+                        : 'Resend Magic Link'
                       : language === 'bn'
-                      ? 'ইমেইলে ম্যাজিক লিংক পাঠান'
-                      : 'Send Magic Sign-In Link'}
+                      ? 'ম্যাজিক লিংক পাঠান'
+                      : 'Send Magic Link'}
                   </span>
                 </>
               ) : (
@@ -711,16 +679,16 @@ export function LoginScreen() {
                   <span>
                     {authMode === 'email-signup' ? t('loginSignUpBtn') : t('loginSignInBtn')}
                   </span>
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  <ArrowRight className="w-4 h-4" />
                 </>
               )}
             </button>
           </form>
 
           {/* Divider */}
-          <div className="relative flex items-center justify-center my-2.5">
+          <div className="relative flex items-center justify-center my-3.5">
             <div className="border-t border-slate-800 w-full" />
-            <span className="bg-slate-900 px-3 text-[10px] text-slate-500 font-medium tracking-wider uppercase shrink-0">
+            <span className="bg-slate-900 px-3 text-[11px] text-slate-500 font-medium tracking-wider uppercase shrink-0">
               {t('loginOrDivider')}
             </span>
             <div className="border-t border-slate-800 w-full" />
@@ -736,7 +704,7 @@ export function LoginScreen() {
               signInWithGoogle();
             }}
             disabled={loading}
-            className="w-full py-2.5 px-4 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700/80 rounded-xl text-xs font-medium flex items-center justify-center gap-2.5 transition cursor-pointer disabled:opacity-50 hover:border-slate-600"
+            className="w-full min-h-[44px] py-2.5 px-4 bg-slate-800/90 hover:bg-slate-700 text-slate-100 border border-slate-700/80 rounded-xl text-[13px] font-medium flex items-center justify-center gap-2.5 transition cursor-pointer disabled:opacity-50"
           >
             <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
               <path
@@ -760,6 +728,13 @@ export function LoginScreen() {
           </button>
         </div>
       </div>
+
+      {/* Subtle Unboxed Footer */}
+      <footer className="text-center text-[11px] text-slate-500 pb-1">
+        <span>{t('appName')}</span>
+        <span className="mx-1.5" aria-hidden="true">·</span>
+        <span>By Mahi Muhtasim</span>
+      </footer>
 
       {/* Password Reset & Admin Support Modal */}
       {showForgotModal && (

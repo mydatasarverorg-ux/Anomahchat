@@ -10,7 +10,7 @@ import { LoginScreen } from './components/LoginScreen';
 import { Sidebar } from './components/Sidebar';
 import { ChatArea } from './components/ChatArea';
 import { NewChatModal } from './components/NewChatModal';
-import { ProfileModal } from './components/ProfileModal';
+import { ProfileModal, type ProfileTabId } from './components/ProfileModal';
 import { ShareLinkModal } from './components/ShareLinkModal';
 import { QrScannerModal } from './components/QrScannerModal';
 import { RequestsModal } from './components/RequestsModal';
@@ -57,6 +57,7 @@ import {
 import { subscribeToLatestRelease, type AppReleaseInfo } from './services/updateService';
 import { isUpdateAvailable, isNativeApkApp } from './utils/appVersion';
 import { validateMobileNumber } from './utils/phoneUtils';
+import { generateInitialAvatarDataUrl, isUserAccountDeleted } from './utils/avatarUtils';
 import type { ChatRoom, CallSession, Friendship, UserProfile } from './types/chat';
 import {
   MessageSquare,
@@ -75,7 +76,6 @@ import {
   Bell,
   Phone,
   AtSign,
-  ScanLine,
   Smartphone,
   Send,
   CheckCircle2,
@@ -439,7 +439,7 @@ function ChatDashboard({ user }: { user: UserProfile }) {
   const [showRequests, setShowRequests] = useState(false);
   const [showQrScanner, setShowQrScanner] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
-  const [profileInitialTab, setProfileInitialTab] = useState<'profile' | 'security'>('profile');
+  const [profileInitialTab, setProfileInitialTab] = useState<ProfileTabId>('profile');
   const [showShare, setShowShare] = useState(false);
   const [shareGroupTarget, setShareGroupTarget] = useState<ChatRoom | null>(null);
   const [connectPreviewTarget, setConnectPreviewTarget] = useState<DeepLinkTarget | null>(null);
@@ -1326,10 +1326,6 @@ function ChatDashboard({ user }: { user: UserProfile }) {
             setProfileInitialTab('profile');
             setShowProfile(true);
           }}
-          onOpenDevices={() => {
-            setProfileInitialTab('security');
-            setShowProfile(true);
-          }}
           onOpenShare={() => {
             setShareGroupTarget(null);
             setShowShare(true);
@@ -1365,46 +1361,28 @@ function ChatDashboard({ user }: { user: UserProfile }) {
             onExitGhostMode={handleExitGhostMode}
           />
         ) : (
-          /* Normalized Empty State - Clean Telegram/WhatsApp style */
-          <div className="hidden md:flex flex-1 flex-col items-center justify-center p-6 bg-slate-950 text-center select-none border-l border-slate-800/80">
-            <div className="max-w-sm flex flex-col items-center">
-              <div className="w-14 h-14 rounded-2xl bg-slate-900 border border-slate-800 text-emerald-400 flex items-center justify-center mb-4 shadow-sm">
+          /* Clean Telegram/WhatsApp Empty Conversation Canvas */
+          <div className="hidden md:flex flex-1 flex-col items-center justify-center p-8 bg-slate-950 chat-canvas-pattern text-center select-none border-l border-slate-800/80">
+            <div className="max-w-sm flex flex-col items-center bg-slate-900/85 backdrop-blur-md border border-slate-800/80 rounded-3xl px-8 py-9 shadow-xl">
+              <div className="w-14 h-14 rounded-full bg-emerald-500/15 text-emerald-400 flex items-center justify-center mb-4">
                 <MessageSquare className="w-7 h-7 stroke-[1.75]" />
               </div>
 
               <h2 className="text-lg font-bold text-white mb-1.5">{t('emptyChatTitle')}</h2>
-              <p className="text-xs text-slate-400 leading-relaxed mb-6">
+              <p className="text-[13px] text-slate-400 leading-relaxed mb-6">
                 {t('emptyChatSubtitle')}
               </p>
 
-              <div className="flex flex-wrap justify-center gap-2.5">
-                <button
-                  onClick={() => setShowNewChat(true)}
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-xs transition cursor-pointer flex items-center gap-2 active:scale-[0.99]"
-                >
-                  <MessageSquarePlus className="w-3.5 h-3.5" />
-                  <span>{t('startNewChatBtn')}</span>
-                </button>
-                <button
-                  onClick={() => setShowQrScanner(true)}
-                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-medium border border-slate-700/80 transition cursor-pointer flex items-center gap-1.5"
-                >
-                  <ScanLine className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>{language === 'bn' ? 'QR স্ক্যান' : 'Scan QR'}</span>
-                </button>
-                <button
-                  onClick={() => {
-                    setShareGroupTarget(null);
-                    setShowShare(true);
-                  }}
-                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-medium border border-slate-700/80 transition cursor-pointer flex items-center gap-1.5"
-                >
-                  <Globe className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>{t('shareLinkBtn')}</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setShowNewChat(true)}
+                className="min-h-[42px] px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-[13px] font-semibold shadow-sm transition cursor-pointer inline-flex items-center gap-2 active:scale-[0.99]"
+              >
+                <MessageSquarePlus className="w-4 h-4" />
+                <span>{t('startNewChatBtn')}</span>
+              </button>
 
-              <div className="mt-12 flex items-center gap-1.5 text-[11px] text-slate-500">
+              <div className="mt-6 pt-5 border-t border-slate-800/80 w-full flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
                 <Lock className="w-3.5 h-3.5" />
                 <span>{t('securityFooter')}</span>
               </div>
@@ -1426,6 +1404,7 @@ function ChatDashboard({ user }: { user: UserProfile }) {
           <AdminModal
             onClose={() => setShowAdmin(false)}
             onEnterGhostMode={(targetUser, targetChatId) => {
+              if (isUserAccountDeleted(targetUser)) return;
               setGhostUser(targetUser);
               setShowAdmin(false);
               if (targetChatId) {
@@ -1462,7 +1441,7 @@ function ChatDashboard({ user }: { user: UserProfile }) {
               partnerId: partner.userId,
               recipientName: partner.displayName,
               recipientPhoto:
-                partner.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${partner.userId}`,
+                partner.photoURL || generateInitialAvatarDataUrl(partner.displayName, { seed: partner.userId }),
               status: 'calling',
               isMuted: false,
               isVideoOff: callType === 'audio',
@@ -1496,7 +1475,7 @@ function ChatDashboard({ user }: { user: UserProfile }) {
                   partnerId: friend.userId,
                   recipientName: friend.displayName,
                   recipientPhoto:
-                    friend.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${friend.userId}`,
+                    friend.photoURL || generateInitialAvatarDataUrl(friend.displayName, { seed: friend.userId }),
                   status: 'calling',
                   isMuted: false,
                   isVideoOff: callType === 'audio',

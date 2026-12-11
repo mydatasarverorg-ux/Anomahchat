@@ -8,12 +8,15 @@ import {
   where,
   orderBy,
   limit,
+  limitToLast,
   onSnapshot,
   updateDoc,
   deleteDoc,
+  deleteField,
   arrayUnion,
   increment,
   writeBatch,
+  runTransaction,
   type DocumentReference,
   type Unsubscribe,
 } from 'firebase/firestore';
@@ -21,6 +24,11 @@ import { db } from '../firebase/config';
 import { handleFirestoreError, OperationType } from '../firebase/errorHandler';
 import { extractChatTargetFromInput } from '../utils/accountShortcut';
 import { ensureExistingUserPhoneInRegistry } from './phoneRegistryService';
+import {
+  generateInitialAvatarDataUrl,
+  isUserAccountDeleted,
+  sanitizeAvatarUrl,
+} from '../utils/avatarUtils';
 import type {
   UserProfile,
   DirectoryUser,
@@ -67,13 +75,16 @@ export function directoryUserToUserProfile(u: DirectoryUser): UserProfile {
 function toDirectoryPayload(
   fields: Partial<UserProfile> & { userId: string; phoneLookupHash?: string | null }
 ): Record<string, unknown> {
+  const isDeleted = fields.status === 'deleted';
   const payload: Record<string, unknown> = {
     userId: fields.userId,
-    displayName: (fields.displayName || 'User').slice(0, 100),
-    photoURL: (fields.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${fields.userId}`).slice(0, 1000),
-    about: (fields.about || 'Available | Using Anomah Chat').slice(0, 200),
+    displayName: isDeleted ? 'Deleted Account' : (fields.displayName || 'User').slice(0, 100),
+    photoURL: isDeleted
+      ? ''
+      : sanitizeAvatarUrl(fields.photoURL, fields.displayName, fields.userId),
+    about: isDeleted ? '' : (fields.about || 'Available | Using Anomah Chat').slice(0, 200),
     status: fields.status || 'active',
-    isOnline: Boolean(fields.isOnline),
+    isOnline: isDeleted ? false : Boolean(fields.isOnline),
     lastSeen: fields.lastSeen || new Date().toISOString(),
     isBanned: Boolean(fields.isBanned),
   };
@@ -123,7 +134,9 @@ export async function syncUserProfile(user: {
       : null;
 
     const fallbackName = user.displayName || user.email?.split('@')[0] || 'User';
-    const fallbackPhoto = user.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${user.uid}`;
+    const fallbackPhoto = user.photoURL
+      ? sanitizeAvatarUrl(user.photoURL, fallbackName, user.uid)
+      : generateInitialAvatarDataUrl(fallbackName, { randomColor: true });
     const nowIso = new Date().toISOString();
     const cleanEmail = (user.email || '').trim().toLowerCase().slice(0, 150);
     const cleanPhone = (user.phoneNumber || '').trim().replace(/\s+/g, ' ').slice(0, 50);
@@ -131,8 +144,15 @@ export async function syncUserProfile(user: {
 
     if (existingSnap.exists()) {
       const data = existingSnap.data() as UserProfile;
+      if (isUserAccountDeleted(data)) {
+        return data;
+      }
       const resolvedName = (data.displayName || user.displayName || fallbackName).slice(0, 100);
-      const resolvedPhoto = (data.photoURL || user.photoURL || fallbackPhoto).slice(0, 1000);
+      const resolvedPhoto = sanitizeAvatarUrl(
+        data.photoURL || user.photoURL || fallbackPhoto,
+        resolvedName,
+        user.uid
+      );
       const updated: Record<string, unknown> = {
         isOnline: activeBanData?.isBanned ? false : true,
         lastSeen: nowIso,
@@ -152,6 +172,10 @@ export async function syncUserProfile(user: {
         updated.initialPhoneNumber = data.phoneNumber;
         updated.initialPhoneSetAt = data.createdAt || nowIso;
       }
+      const rawExisting = existingSnap.data() as Record<string, unknown>;
+      if ('secretPin' in rawExisting) updated.secretPin = deleteField();
+      if ('pinFailedAttempts' in rawExisting) updated.pinFailedAttempts = deleteField();
+      if ('pinLockedUntil' in rawExisting) updated.pinLockedUntil = deleteField();
       await updateDoc(userRef, updated);
 
       const merged = {
@@ -224,7 +248,7 @@ export async function syncUserProfile(user: {
           : {
               discoverableByPhone: false,
             }),
-        photoURL: fallbackPhoto.slice(0, 1000),
+        photoURL: fallbackPhoto,
         about: 'Available | Using Anomah Chat',
         status: 'active',
         isOnline: true,
@@ -488,7 +512,8 @@ export function subscribeToUserChats(
   const path = 'chats';
   const q = query(
     collection(db, path),
-    where('participantIds', 'array-contains', userId)
+    where('participantIds', 'array-contains', userId),
+    limit(120)
   );
 
   return onSnapshot(
@@ -659,7 +684,8 @@ export function subscribeToChatMessages(
   const path = `chats/${chatId}/messages`;
   const q = query(
     collection(db, path),
-    orderBy('createdAt', 'asc')
+    orderBy('createdAt', 'asc'),
+    limitToLast(250)
   );
 
   return onSnapshot(
@@ -822,7 +848,7 @@ export async function markChatMessagesAsRead(
     const nowIso = new Date().toISOString();
     const seenPayload = {
       displayName: (user.displayName || 'User').slice(0, 100),
-      photoURL: (user.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${uid}`).slice(0, 1000),
+      photoURL: sanitizeAvatarUrl(user.photoURL, user.displayName, uid),
       seenAt: nowIso,
     };
 
@@ -883,7 +909,7 @@ export async function markChatMessagesAsRead(
   }
 }
 
-// Toggle emoji reaction
+// Toggle emoji reaction transactionally (prevents concurrent overwrite and enforces max 30 keys)
 export async function toggleMessageReaction(
   chatId: string,
   messageId: string,
@@ -891,30 +917,38 @@ export async function toggleMessageReaction(
   emoji: string
 ) {
   const path = `chats/${chatId}/messages/${messageId}`;
+  const cleanEmoji = (emoji || '').trim().slice(0, 24);
+  if (!cleanEmoji) return;
   try {
     const msgRef = doc(db, 'chats', chatId, 'messages', messageId);
-    const snap = await getDoc(msgRef);
-    if (!snap.exists()) return;
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(msgRef);
+      if (!snap.exists()) return;
 
-    const data = snap.data() as ChatMessage;
-    const currentReactions = data.reactions || {};
-    const usersForEmoji = currentReactions[emoji] || [];
+      const data = snap.data() as ChatMessage;
+      const currentReactions = data.reactions || {};
+      const existingKeys = Object.keys(currentReactions);
+      if (!(cleanEmoji in currentReactions) && existingKeys.length >= 30) {
+        return;
+      }
 
-    let updatedUsers: string[];
-    if (usersForEmoji.includes(userId)) {
-      updatedUsers = usersForEmoji.filter((id) => id !== userId);
-    } else {
-      updatedUsers = [...usersForEmoji, userId];
-    }
+      const usersForEmoji = Array.isArray(currentReactions[cleanEmoji])
+        ? currentReactions[cleanEmoji]
+        : [];
 
-    const newReactions = { ...currentReactions };
-    if (updatedUsers.length > 0) {
-      newReactions[emoji] = updatedUsers;
-    } else {
-      delete newReactions[emoji];
-    }
+      const updatedUsers = usersForEmoji.includes(userId)
+        ? usersForEmoji.filter((id) => id !== userId)
+        : [...usersForEmoji, userId];
 
-    await updateDoc(msgRef, { reactions: newReactions });
+      const newReactions = { ...currentReactions };
+      if (updatedUsers.length > 0) {
+        newReactions[cleanEmoji] = updatedUsers;
+      } else {
+        delete newReactions[cleanEmoji];
+      }
+
+      tx.update(msgRef, { reactions: newReactions });
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -1643,12 +1677,46 @@ export async function restoreAccount(userId: string): Promise<void> {
   }).catch(() => {});
 }
 
+// Permanently finalize an expired scheduled-for-deletion account & strip non-essential personal details
+export async function finalizeExpiredAccountDeletion(profile: UserProfile): Promise<void> {
+  if (!profile?.userId) return;
+  const nowIso = new Date().toISOString();
+  const userUpdates: Record<string, unknown> = {
+    status: 'deleted',
+    displayName: 'Deleted Account',
+    photoURL: '',
+    about: '',
+    isOnline: false,
+    lastSeen: nowIso,
+    discoverableByPhone: false,
+    username: deleteField(),
+  };
+  if (!profile.isBanned) {
+    userUpdates.phoneNumber = deleteField();
+  }
+  await updateDoc(doc(db, 'users', profile.userId), userUpdates);
+  await syncDirectoryEntry(profile.userId, {
+    userId: profile.userId,
+    displayName: 'Deleted Account',
+    photoURL: '',
+    about: '',
+    status: 'deleted',
+    isOnline: false,
+    lastSeen: nowIso,
+    phoneLookupHash: null,
+    username: deleteField(),
+  });
+}
+
 // Calculate days remaining for scheduled deletion
 export function checkAccountDeletionStatus(user: UserProfile): {
   isScheduled: boolean;
   isExpired: boolean;
   daysRemaining: number;
 } {
+  if (user.status === 'deleted') {
+    return { isScheduled: true, isExpired: true, daysRemaining: 0 };
+  }
   if (user.status !== 'scheduled_for_deletion' || !user.deleteScheduledAt) {
     return { isScheduled: false, isExpired: false, daysRemaining: 15 };
   }
@@ -1681,7 +1749,7 @@ function toFriendshipPreview(user: {
 }): FriendshipPartyPreview {
   const preview: FriendshipPartyPreview = {
     displayName: (user.displayName || 'User').slice(0, 100),
-    photoURL: (user.photoURL || '').slice(0, 1000),
+    photoURL: sanitizeAvatarUrl(user.photoURL, user.displayName),
   };
   if (user.username && user.username.trim()) {
     preview.username = user.username.trim().toLowerCase().slice(0, 50);
@@ -2022,11 +2090,12 @@ export async function requestToJoinPublicGroup(
       }
     }
 
+    const safeReqPhoto = sanitizeAvatarUrl(user.photoURL, user.displayName, user.userId);
     const payload: GroupJoinRequest = {
       userId: user.userId,
       chatId: groupId,
       displayName: (user.displayName || 'User').slice(0, 100),
-      ...(user.photoURL ? { photoURL: user.photoURL.slice(0, 1000) } : {}),
+      ...(safeReqPhoto ? { photoURL: safeReqPhoto } : {}),
       ...(user.username ? { username: user.username.slice(0, 50) } : {}),
       ...(cleanMsg ? { message: cleanMsg } : {}),
       status: 'pending',

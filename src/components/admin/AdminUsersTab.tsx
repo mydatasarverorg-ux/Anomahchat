@@ -12,6 +12,11 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { SUPER_ADMIN_EMAIL } from '../../services/adminService';
+import {
+  DEFAULT_DELETED_AVATAR,
+  generateInitialAvatarDataUrl,
+  isUserAccountDeleted,
+} from '../../utils/avatarUtils';
 import type {
   AppSecuritySettings,
   PhoneRegistryEntry,
@@ -25,8 +30,8 @@ interface AdminUsersTabProps {
   filteredUsers: UserProfile[];
   userSearch: string;
   setUserSearch: (val: string) => void;
-  userFilter: 'all' | 'active' | 'banned' | 'warned' | 'online';
-  setUserFilter: (val: 'all' | 'active' | 'banned' | 'warned' | 'online') => void;
+  userFilter: 'all' | 'active' | 'banned' | 'warned' | 'online' | 'deleted';
+  setUserFilter: (val: 'all' | 'active' | 'banned' | 'warned' | 'online' | 'deleted') => void;
   onOpenDossier: (u: UserProfile) => void;
   onInspectChats: (u: UserProfile) => void;
   onEnterGhostMode?: (u: UserProfile) => void;
@@ -108,7 +113,7 @@ export function AdminUsersTab({
         </div>
 
         <div className="flex gap-1.5 overflow-x-auto text-xs scrollbar-none">
-          {(['all', 'active', 'banned', 'warned', 'online'] as const).map((filterKey) => (
+          {(['all', 'active', 'banned', 'warned', 'online', 'deleted'] as const).map((filterKey) => (
             <button
               key={filterKey}
               onClick={() => setUserFilter(filterKey)}
@@ -126,6 +131,10 @@ export function AdminUsersTab({
                 ? t('filterBannedUsers')
                 : filterKey === 'warned'
                 ? t('filterWarnedUsers')
+                : filterKey === 'deleted'
+                ? bn
+                  ? 'ডিলিটকৃত'
+                  : 'Deleted'
                 : t('filterOnlineUsers')}
             </button>
           ))}
@@ -136,14 +145,23 @@ export function AdminUsersTab({
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {filteredUsers.map((u) => {
           const isSelf = u.email === currentUserEmail;
+          const deleted = isUserAccountDeleted(u);
+          const displayNameLabel = deleted
+            ? bn
+              ? 'ডিলিট হওয়া অ্যাকাউন্ট'
+              : 'Deleted Account'
+            : u.displayName;
+          const avatarSrc = deleted
+            ? DEFAULT_DELETED_AVATAR
+            : u.photoURL || generateInitialAvatarDataUrl(u.displayName, { seed: u.userId });
           const reg = u.phoneNumber ? userPhoneRegistryMap?.[u.userId] : undefined;
           const used = reg?.accountUids?.length ?? 0;
           const limit = reg?.maxLimit ?? 3;
           const linkedLabels = (reg?.accountUids || []).map((uid) => {
             const match = allUsersList.find((x) => x.userId === uid);
             if (!match) return `UID:${uid.slice(0, 6)}...`;
-            if (match.status === 'deleted')
-              return `${match.displayName} (${bn ? 'ডিলিট' : 'Deleted'})`;
+            if (isUserAccountDeleted(match))
+              return `${bn ? 'ডিলিটকৃত' : 'Deleted'} (${uid.slice(0, 6)})`;
             if (match.status === 'scheduled_for_deletion')
               return `${match.displayName} (${bn ? 'ডিলিট পেন্ডিং' : 'Pending Del'})`;
             return match.displayName;
@@ -152,23 +170,27 @@ export function AdminUsersTab({
           return (
             <div
               key={u.userId}
-              className="bg-slate-950/60 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between gap-3 hover:border-slate-700 transition"
+              className={`bg-slate-950/60 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between gap-3 transition ${
+                deleted ? 'opacity-85' : 'hover:border-slate-700'
+              }`}
             >
               <div className="flex items-start gap-3">
                 <div className="relative shrink-0">
                   <img
-                    src={u.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${u.userId}`}
-                    alt={u.displayName}
+                    src={avatarSrc}
+                    alt={displayNameLabel}
                     className="w-10 h-10 rounded-full object-cover bg-slate-800 border border-slate-700"
                   />
-                  {u.isOnline && (
+                  {u.isOnline && !deleted && (
                     <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-500 rounded-full border-2 border-slate-950" />
                   )}
                 </div>
 
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-xs font-bold text-white truncate">{u.displayName}</span>
+                    <span className={`text-xs font-bold truncate ${deleted ? 'text-slate-400 italic' : 'text-white'}`}>
+                      {displayNameLabel}
+                    </span>
                     {u.email === SUPER_ADMIN_EMAIL ? (
                       <span className="text-[10px] font-semibold text-emerald-400">
                         · {t('userRoleAdmin')}
@@ -182,17 +204,17 @@ export function AdminUsersTab({
                         {t('userStatusWarned')}
                       </span>
                     ) : null}
-                    {u.status === 'scheduled_for_deletion' && (
+                    {!deleted && u.status === 'scheduled_for_deletion' && (
                       <span className="px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-300 text-[10px] font-semibold">
                         {bn ? 'ডিলিট পেন্ডিং' : 'Deletion Pending'}
                       </span>
                     )}
-                    {u.status === 'deleted' && (
-                      <span className="text-[10px] font-medium text-slate-400">
-                        · {bn ? 'ডিলিট হয়েছে' : 'Deleted'}
+                    {deleted && (
+                      <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px] font-semibold">
+                        {bn ? 'স্থায়ীভাবে ডিলিটকৃত' : 'Permanently Deleted'}
                       </span>
                     )}
-                    {u.hasAppLockPin && (
+                    {!deleted && u.hasAppLockPin && (
                       <span
                         className="inline-flex items-center gap-0.5 text-[10px] text-sky-400"
                         title={bn ? 'অ্যাপ-লক চালু আছে' : 'App-Lock PIN active'}
@@ -203,8 +225,19 @@ export function AdminUsersTab({
                   </div>
 
                   <div className="text-[11px] text-slate-400 truncate mt-0.5">
-                    {u.email}
-                    {u.username && <span className="font-mono text-slate-500"> · @{u.username}</span>}
+                    {deleted ? (
+                      <span className="font-mono text-slate-500">
+                        UID: {u.userId}
+                        {u.deleteScheduledAt
+                          ? ` · ${bn ? 'মেয়াদ শেষ:' : 'Expired:'} ${new Date(u.deleteScheduledAt).toLocaleDateString()}`
+                          : ''}
+                      </span>
+                    ) : (
+                      <>
+                        {u.email}
+                        {u.username && <span className="font-mono text-slate-500"> · @{u.username}</span>}
+                      </>
+                    )}
                   </div>
 
                   {u.phoneNumber && (
@@ -299,27 +332,35 @@ export function AdminUsersTab({
                     <span>{t('viewUserDossierBtn')}</span>
                   </button>
 
-                  <button
-                    onClick={() => onInspectChats(u)}
-                    className="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-sky-400 rounded-lg text-[11px] font-medium transition cursor-pointer border border-slate-800 inline-flex items-center gap-1 whitespace-nowrap"
-                  >
-                    <MessageSquare className="w-3.5 h-3.5" />
-                    <span>{t('inspectUserChatsBtn')}</span>
-                  </button>
+                  {!deleted && (
+                    <>
+                      <button
+                        onClick={() => onInspectChats(u)}
+                        className="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-sky-400 rounded-lg text-[11px] font-medium transition cursor-pointer border border-slate-800 inline-flex items-center gap-1 whitespace-nowrap"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        <span>{t('inspectUserChatsBtn')}</span>
+                      </button>
 
-                  {onEnterGhostMode && (
-                    <button
-                      onClick={() => onEnterGhostMode(u)}
-                      className="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-slate-200 rounded-lg text-[11px] font-medium transition cursor-pointer border border-slate-800 inline-flex items-center gap-1 whitespace-nowrap"
-                    >
-                      <Eye className="w-3.5 h-3.5 text-sky-400" />
-                      <span>{t('enterDmInboxBtn')}</span>
-                    </button>
+                      {onEnterGhostMode && (
+                        <button
+                          onClick={() => onEnterGhostMode(u)}
+                          className="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-slate-200 rounded-lg text-[11px] font-medium transition cursor-pointer border border-slate-800 inline-flex items-center gap-1 whitespace-nowrap"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-sky-400" />
+                          <span>{t('enterDmInboxBtn')}</span>
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
-                  {isSelf ? (
+                  {deleted ? (
+                    <span className="text-[10px] text-slate-500 font-medium">
+                      {bn ? 'ডিএম ও অ্যাকশন বন্ধ' : 'DM & actions disabled'}
+                    </span>
+                  ) : isSelf ? (
                     <span className="text-[10px] text-slate-500">Self</span>
                   ) : (
                     <>

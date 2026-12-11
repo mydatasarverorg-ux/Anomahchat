@@ -42,17 +42,41 @@ export function UpdateModal({ release, onClose, isManualCheck = false }: UpdateM
   useModalHistory(allowBackDismiss, onClose);
 
   useEffect(() => {
-    const win = window as unknown as { onNativeApkDownloadComplete?: (() => void) | null };
+    const win = window as unknown as {
+      onNativeApkDownloadComplete?: (() => void) | null;
+      onNativeApkDownloadError?: ((reason?: string) => void) | null;
+    };
     win.onNativeApkDownloadComplete = () => {
       setDownloadComplete(true);
+      setUrlError(null);
+    };
+    win.onNativeApkDownloadError = (reason?: string) => {
+      setDownloadStarted(false);
+      setDownloadComplete(false);
+      if (reason === 'sha256_mismatch') {
+        setUrlError(
+          language === 'bn'
+            ? 'নিরাপত্তা সতর্কতা: ডাউনলোড করা APK ফাইলের SHA-256 যাচাই ব্যর্থ হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন বা ব্রাউজার থেকে ডাউনলোড করুন।'
+            : 'Security warning: APK SHA-256 verification failed. Please retry or download via Browser.'
+        );
+      } else {
+        setUrlError(
+          language === 'bn'
+            ? 'আপডেট ফাইলটি ডাউনলোড সম্পন্ন হয়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।'
+            : 'Update download did not complete. Please check your connection and try again.'
+        );
+      }
     };
 
     return () => {
       if (win.onNativeApkDownloadComplete) {
         win.onNativeApkDownloadComplete = null;
       }
+      if (win.onNativeApkDownloadError) {
+        win.onNativeApkDownloadError = null;
+      }
     };
-  }, []);
+  }, [language]);
 
   const triggerApkDownload = () => {
     if (!release.apkDownloadUrl) return;
@@ -97,6 +121,7 @@ export function UpdateModal({ release, onClose, isManualCheck = false }: UpdateM
         }
       } catch (e) {
         console.warn('AndroidUpdater downloadAndInstall failed, trying openSystemDownload:', e);
+        setDownloadStarted(false);
         try {
           win.AndroidUpdater.openSystemDownload?.(url);
           return;
@@ -106,6 +131,8 @@ export function UpdateModal({ release, onClose, isManualCheck = false }: UpdateM
       }
     }
 
+    // Web / PWA fallback does not have a native DownloadManager completion callback
+    setDownloadStarted(false);
     try {
       const a = document.createElement('a');
       a.href = url;
@@ -181,8 +208,9 @@ export function UpdateModal({ release, onClose, isManualCheck = false }: UpdateM
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in select-none">
       <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-md p-6 shadow-2xl relative flex flex-col max-h-[92vh] overflow-hidden">
-        {!release.forceUpdate && !downloadStarted && (
+        {!release.forceUpdate && (
           <button
+            type="button"
             onClick={onClose}
             className="absolute top-4 right-4 text-slate-400 hover:text-white p-1.5 rounded-full hover:bg-slate-800 transition cursor-pointer"
             title={language === 'bn' ? 'বন্ধ করুন' : 'Close'}

@@ -24,6 +24,7 @@ import type {
 } from '../types/chat';
 import { sounds } from '../utils/audioEffects';
 import { compressImageForChat } from '../utils/imageCompressor';
+import { DEFAULT_DELETED_AVATAR, generateInitialAvatarDataUrl } from '../utils/avatarUtils';
 import {
   Phone,
   Video,
@@ -175,8 +176,10 @@ export function ChatArea({
     chat.type === 'group'
       ? chat.groupPhoto || `https://api.dicebear.com/7.x/identicon/svg?seed=${chat.id}&backgroundColor=0f172a`
       : isPartnerDeleted
-      ? 'https://api.dicebear.com/7.x/bottts/svg?seed=deleted_user'
-      : partnerUser?.photoURL || partnerDetails?.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${partnerId}`;
+      ? DEFAULT_DELETED_AVATAR
+      : partnerUser?.photoURL ||
+        partnerDetails?.photoURL ||
+        generateInitialAvatarDataUrl(title, { seed: partnerId || chat.id });
 
   const userRef = useRef(user);
   userRef.current = user;
@@ -490,11 +493,12 @@ export function ChatArea({
       className="flex-1 flex flex-col h-full bg-slate-950 overflow-hidden relative select-none"
     >
       {/* Top Chat Header */}
-      <div className="h-14 px-3.5 bg-slate-900 border-b border-slate-800/80 flex items-center justify-between shrink-0 z-20">
-        <div className="flex items-center gap-2.5">
+      <div className="h-16 px-4 bg-slate-900/95 border-b border-slate-800/80 flex items-center justify-between shrink-0 z-20">
+        <div className="flex items-center gap-2.5 min-w-0">
           <button
+            type="button"
             onClick={onBack}
-            className="md:hidden p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition cursor-pointer"
+            className="md:hidden min-w-[38px] min-h-[38px] p-2 -ml-1 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition cursor-pointer flex items-center justify-center"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
@@ -503,7 +507,7 @@ export function ChatArea({
             onClick={() => {
               if (chat.type === 'group') setShowGroupInfoModal(true);
             }}
-            className={`flex items-center gap-2.5 min-w-0 ${
+            className={`flex items-center gap-3 min-w-0 ${
               chat.type === 'group' ? 'cursor-pointer hover:opacity-90 group/header' : ''
             }`}
             title={chat.type === 'group' ? t('groupInfoTitle') : undefined}
@@ -512,7 +516,7 @@ export function ChatArea({
               <img
                 src={avatar}
                 alt={title}
-                className="w-9 h-9 rounded-full object-cover bg-slate-800 border border-slate-700/60 shadow-sm group-hover/header:border-emerald-500/60 transition"
+                className="w-10 h-10 rounded-full object-cover bg-slate-800 border border-slate-700/60 group-hover/header:border-emerald-500/60 transition"
               />
               {chat.type === 'direct' && partnerStatus.isOnline && (
                 <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-500 rounded-full border-2 border-slate-900" />
@@ -521,17 +525,17 @@ export function ChatArea({
 
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 flex-wrap">
-                <h2 className="text-xs font-bold text-white truncate max-w-[150px] sm:max-w-xs leading-tight group-hover/header:text-emerald-300 transition">
+                <h2 className="text-[14px] font-bold text-white truncate max-w-[160px] sm:max-w-xs leading-tight group-hover/header:text-emerald-300 transition">
                   {title}
                 </h2>
                 {ghostUser && (
-                  <span className="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/40 text-[9px] font-bold shrink-0">
-                    {language === 'bn' ? `গোস্ট ডিএম: ${ghostUser.displayName}` : `Ghost: ${ghostUser.displayName}`}
+                  <span className="text-[11px] text-sky-400 font-semibold shrink-0">
+                    · {language === 'bn' ? `গোস্ট: ${ghostUser.displayName}` : `Ghost: ${ghostUser.displayName}`}
                   </span>
                 )}
               </div>
               <p
-                className={`text-[10px] truncate leading-none mt-0.5 ${
+                className={`text-[11px] truncate leading-none mt-1 ${
                   isPartnerDeleted
                     ? 'text-rose-400 font-medium'
                     : isPartnerSuspended
@@ -776,14 +780,14 @@ export function ChatArea({
       )}
 
       {/* Messages List */}
-      <div className="flex-1 overflow-y-auto p-4">
+      <div className="flex-1 overflow-y-auto px-3.5 sm:px-6 py-4 chat-canvas-pattern">
         {filteredMessages.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-center text-slate-400 p-6">
-            <div className="w-16 h-16 rounded-full bg-slate-900 border border-slate-800 flex items-center justify-center mb-3 text-slate-500">
+            <div className="w-16 h-16 rounded-full bg-slate-900/90 border border-slate-800 flex items-center justify-center mb-3 text-slate-500 shadow-sm">
               <Smile className="w-8 h-8 stroke-1" />
             </div>
-            <p className="text-xs font-semibold text-slate-300 mb-1">{t('noMessagesInChat')}</p>
-            <p className="text-[11px] text-slate-500 max-w-xs">{t('noMessagesInChatHelp')}</p>
+            <p className="text-sm font-semibold text-slate-300 mb-1">{t('noMessagesInChat')}</p>
+            <p className="text-xs text-slate-500 max-w-xs">{t('noMessagesInChatHelp')}</p>
           </div>
         ) : (
           filteredMessages.map((msg, idx) => {
@@ -1060,15 +1064,15 @@ export function ChatArea({
       ) : (
         <form
           onSubmit={handleSend}
-          className="px-3 py-2 bg-slate-900 border-t border-slate-800/80 flex items-center gap-1.5 shrink-0"
+          className="px-3.5 py-2.5 bg-slate-900/95 border-t border-slate-800/80 flex items-center gap-2 shrink-0"
         >
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="p-2 text-slate-400 hover:text-emerald-400 rounded-xl hover:bg-slate-800 transition cursor-pointer"
+            className="min-w-[40px] min-h-[40px] p-2 text-slate-400 hover:text-emerald-400 rounded-full hover:bg-slate-800 transition cursor-pointer flex items-center justify-center shrink-0"
             title={t('imageLabel')}
           >
-            <Paperclip className="w-4 h-4" />
+            <Paperclip className="w-[18px] h-[18px]" />
           </button>
           <input
             type="file"
@@ -1084,18 +1088,18 @@ export function ChatArea({
               placeholder={t('messagePlaceholder')}
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
-              className="w-full pl-3.5 pr-9 py-2 bg-slate-800/80 border border-slate-700/60 rounded-xl text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/80 transition"
+              className="w-full min-h-[42px] pl-4 pr-10 py-2 bg-slate-800/80 border border-slate-700/60 rounded-2xl text-[13.5px] sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/80 transition"
             />
             <button
               type="button"
               onClick={() => setShowEmojiPicker(!showEmojiPicker)}
-              className="absolute right-2.5 top-2 text-slate-400 hover:text-emerald-400 transition cursor-pointer p-0.5"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-emerald-400 transition cursor-pointer p-1"
             >
-              <Smile className="w-4 h-4" />
+              <Smile className="w-[18px] h-[18px]" />
             </button>
 
             {showEmojiPicker && (
-              <div className="absolute right-0 bottom-11 z-30 p-2 bg-slate-900 border border-slate-700 rounded-xl shadow-xl flex gap-1 animate-in fade-in">
+              <div className="absolute right-0 bottom-12 z-30 p-2 bg-slate-900 border border-slate-700 rounded-2xl shadow-xl flex gap-1 animate-in fade-in">
                 {['😀', '😂', '😍', '❤️', '👍', '🔥', '🎉', '👏', '🙏'].map((emoji) => (
                   <button
                     key={emoji}
@@ -1104,7 +1108,7 @@ export function ChatArea({
                       setInputText((prev) => prev + emoji);
                       setShowEmojiPicker(false);
                     }}
-                    className="p-1 hover:scale-125 transition text-base cursor-pointer"
+                    className="p-1.5 hover:scale-125 transition text-base cursor-pointer"
                   >
                     {emoji}
                   </button>
@@ -1116,17 +1120,17 @@ export function ChatArea({
           {inputText.trim() ? (
             <button
               type="submit"
-              className="p-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl shadow-xs transition cursor-pointer flex items-center justify-center shrink-0 active:scale-[0.98]"
+              className="min-w-[42px] min-h-[42px] p-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-full shadow-xs transition cursor-pointer flex items-center justify-center shrink-0 active:scale-[0.96]"
               title={t('sendTooltip')}
             >
-              <Send className="w-4 h-4" />
+              <Send className="w-[18px] h-[18px]" />
             </button>
           ) : (
             <button
               type="button"
               disabled={voice.isSendingVoice}
               onClick={voice.isRecording ? () => voice.stopRecording(false) : voice.startRecording}
-              className={`p-2.5 rounded-xl transition cursor-pointer flex items-center justify-center shrink-0 active:scale-[0.98] ${
+              className={`min-w-[42px] min-h-[42px] p-2.5 rounded-full transition cursor-pointer flex items-center justify-center shrink-0 active:scale-[0.96] ${
                 voice.isRecording
                   ? 'bg-red-600 text-white shadow-xs'
                   : 'bg-slate-800 text-slate-300 hover:text-white hover:bg-slate-700'
@@ -1134,9 +1138,9 @@ export function ChatArea({
               title={voice.isSendingVoice ? 'Sending voice note...' : t('recordVoiceTooltip')}
             >
               {voice.isSendingVoice ? (
-                <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
+                <Loader2 className="w-[18px] h-[18px] animate-spin text-emerald-400" />
               ) : (
-                <Mic className="w-4 h-4" />
+                <Mic className="w-[18px] h-[18px]" />
               )}
             </button>
           )}

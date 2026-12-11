@@ -85,7 +85,7 @@ service cloud.firestore {
         && (!('phoneHistory' in data) || (data.phoneHistory is list && data.phoneHistory.size() <= 20 && (data.phoneHistory.size() == 0 || data.phoneHistory[0] is map)))
         && (!('lastPhoneChangedAt' in data) || data.lastPhoneChangedAt == null || (data.lastPhoneChangedAt is string && data.lastPhoneChangedAt.size() <= 64))
         && (!('discoverableByPhone' in data) || data.discoverableByPhone is bool)
-        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 1000))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 25000))
         && (!('about' in data) || (data.about is string && data.about.size() <= 200))
         && (!('username' in data) || (data.username is string && data.username.size() >= 3 && data.username.size() <= 50))
         && (!('hasAppLockPin' in data) || data.hasAppLockPin is bool)
@@ -127,7 +127,7 @@ service cloud.firestore {
         ))
         && (!('requireDeviceApproval' in data) || data.requireDeviceApproval == null || data.requireDeviceApproval is bool)
         && (!('discoverableByPhone' in data) || data.discoverableByPhone is bool)
-        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 1000))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 25000))
         && (!('about' in data) || (data.about is string && data.about.size() <= 200))
         && (!('username' in data) || (data.username is string && data.username.size() >= 3 && data.username.size() <= 50))
         && (!('hasAppLockPin' in data) || data.hasAppLockPin is bool)
@@ -150,7 +150,10 @@ service cloud.firestore {
         && (!('lastLoginAt' in data) || (data.lastLoginAt is string && data.lastLoginAt.size() <= 64))
         && (!('lastExitAt' in data) || (data.lastExitAt is string && data.lastExitAt.size() <= 64))
         && (!('totalActiveMinutes' in data) || data.totalActiveMinutes is number)
-        && (!('dailyActivity' in data) || data.dailyActivity is map);
+        && (!('dailyActivity' in data) || data.dailyActivity is map)
+        && (!('secretPin' in data) || (('secretPin' in prev) && data.secretPin == prev.secretPin))
+        && (!('pinFailedAttempts' in data) || (('pinFailedAttempts' in prev) && data.pinFailedAttempts == prev.pinFailedAttempts))
+        && (!('pinLockedUntil' in data) || (('pinLockedUntil' in prev) && data.pinLockedUntil == prev.pinLockedUntil));
     }
 
     function isValidBanRecord(data, userId) {
@@ -184,7 +187,7 @@ service cloud.firestore {
         && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
         && data.status in ['active', 'scheduled_for_deletion', 'deleted']
-        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 1000))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 25000))
         && (!('about' in data) || (data.about is string && data.about.size() <= 200))
         && (!('username' in data) || (data.username is string && data.username.size() >= 3 && data.username.size() <= 50))
         && (!('phoneLookupHash' in data) || data.phoneLookupHash == null || (data.phoneLookupHash is string && data.phoneLookupHash.size() == 64 && data.phoneLookupHash.matches('^[a-fA-F0-9]{64}$')))
@@ -307,7 +310,7 @@ service cloud.firestore {
         && data.userId is string && data.userId == reqUserId && data.userId.size() <= 128
         && data.chatId is string && data.chatId == chatId && data.chatId.size() <= 128
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
-        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 1000))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 25000))
         && (!('username' in data) || (data.username is string && data.username.size() <= 50))
         && (!('message' in data) || (data.message is string && data.message.size() <= 200))
         && data.status in ['pending', 'approved', 'declined']
@@ -332,7 +335,7 @@ service cloud.firestore {
         && data.type in ['text', 'image', 'audio', 'file', 'call']
         && data.readBy is list && data.readBy.size() >= 1 && data.readBy.size() <= 100 && data.readBy[0] is string
         && data.createdAt is string && data.createdAt.size() <= 64
-        && (!('senderPhoto' in data) || (data.senderPhoto is string && data.senderPhoto.size() <= 1000))
+        && (!('senderPhoto' in data) || (data.senderPhoto is string && data.senderPhoto.size() <= 25000))
         && (!('mediaUrl' in data) || (
           data.mediaUrl is string &&
           data.mediaUrl.size() <= 950000 &&
@@ -349,7 +352,7 @@ service cloud.firestore {
         && (!('replyToText' in data) || (data.replyToText is string && data.replyToText.size() <= 300))
         && (!('replyToSender' in data) || (data.replyToSender is string && data.replyToSender.size() <= 100))
         && (!('replyToType' in data) || data.replyToType in ['text', 'image', 'audio', 'file', 'call'])
-        && (!('reactions' in data) || data.reactions is map)
+        && (!('reactions' in data) || (data.reactions is map && data.reactions.size() <= 30))
         && (!('isEdited' in data) || data.isEdited is bool)
         && (!('editedAt' in data) || (data.editedAt is string && data.editedAt.size() <= 64));
     }
@@ -370,9 +373,9 @@ service cloud.firestore {
         && data.createdAt is string && data.createdAt.size() <= 64
         && data.updatedAt is string && data.updatedAt.size() <= 64
         && (!('callerName' in data) || (data.callerName is string && data.callerName.size() <= 100))
-        && (!('callerPhoto' in data) || (data.callerPhoto is string && data.callerPhoto.size() <= 1000))
+        && (!('callerPhoto' in data) || (data.callerPhoto is string && data.callerPhoto.size() <= 25000))
         && (!('calleeName' in data) || (data.calleeName is string && data.calleeName.size() <= 100))
-        && (!('calleePhoto' in data) || (data.calleePhoto is string && data.calleePhoto.size() <= 1000))
+        && (!('calleePhoto' in data) || (data.calleePhoto is string && data.calleePhoto.size() <= 25000))
         && (!('offer' in data) || (data.offer is map && data.offer.keys().hasOnly(['type', 'sdp']) && data.offer.sdp is string && data.offer.sdp.size() <= 20000))
         && (!('answer' in data) || (data.answer is map && data.answer.keys().hasOnly(['type', 'sdp']) && data.answer.sdp is string && data.answer.sdp.size() <= 20000));
     }
@@ -599,8 +602,12 @@ service cloud.firestore {
               'displayName', 'about', 'photoURL', 'username', 'email',
               'phoneNumber', 'initialPhoneNumber', 'initialPhoneSetAt',
               'phoneHistory', 'lastPhoneChangedAt', 'lastPhoneChangedAtMs', 'phoneChangeCooldownBypass',
-              'discoverableByPhone', 'themePreference', 'isOnline', 'lastSeen'
+              'discoverableByPhone', 'themePreference', 'isOnline', 'lastSeen',
+              'secretPin', 'pinFailedAttempts', 'pinLockedUntil'
             ]) &&
+            !('secretPin' in incoming()) &&
+            !('pinFailedAttempts' in incoming()) &&
+            !('pinLockedUntil' in incoming()) &&
             (!('email' in incoming().diff(existing()).affectedKeys()) ||
               (request.auth.token.email is string && incoming().email.lower() == request.auth.token.email.lower())) &&
             (!('initialPhoneNumber' in existing()) || existing().initialPhoneNumber == null ||
@@ -634,7 +641,19 @@ service cloud.firestore {
           // Action 4: Acknowledge official warning
           (incoming().diff(existing()).affectedKeys().hasOnly(['warningDismissed']) && incoming().warningDismissed == true) ||
           // Action 5: Schedule 15-day deletion or restore account
-          (incoming().diff(existing()).affectedKeys().hasOnly(['status', 'deleteRequestedAt', 'deleteScheduledAt', 'isOnline', 'lastSeen']) && incoming().status in ['active', 'scheduled_for_deletion', 'deleted']) ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['status', 'deleteRequestedAt', 'deleteScheduledAt', 'isOnline', 'lastSeen']) &&
+            incoming().status in ['active', 'scheduled_for_deletion']) ||
+          // Action 5B: Finalize expired scheduled deletion & anonymize personal identity fields
+          (incoming().status == 'deleted' &&
+            ('status' in existing()) && existing().status == 'scheduled_for_deletion' &&
+            ('deleteScheduledAt' in existing()) && existing().deleteScheduledAt is string &&
+            incoming().displayName == 'Deleted Account' &&
+            !('username' in incoming()) &&
+            (!('isBanned' in existing()) || existing().isBanned != true || !('phoneNumber' in incoming().diff(existing()).affectedKeys())) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'displayName', 'photoURL', 'about', 'username',
+              'phoneNumber', 'discoverableByPhone', 'isOnline', 'lastSeen'
+            ])) ||
           // Action 6: Claim expired temporary suspension verified against Firestore server time
           (
             ('isBanned' in existing()) && existing().isBanned == true &&
@@ -664,14 +683,38 @@ service cloud.firestore {
         allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
         allow create: if isSignedIn() && isValidId(userId) && isValidId(deviceId)
           && isValidDeviceSession(incoming(), userId, deviceId)
-          && (isOwner(userId) || isAdmin());
+          && (
+            isAdmin() ||
+            (isOwner(userId)
+              && (!('approvalMethod' in incoming()) || incoming().approvalMethod != 'admin')
+              && (!('rejectedByDeviceId' in incoming()) || incoming().rejectedByDeviceId == null))
+          );
         allow update: if isSignedIn() && isValidId(userId) && isValidId(deviceId)
           && isValidDeviceSession(incoming(), userId, deviceId)
           && incoming().deviceId == existing().deviceId
           && incoming().userId == existing().userId
           && incoming().createdAt == existing().createdAt
-          && (isOwner(userId) || isAdmin());
-        allow delete: if isValidId(userId) && isValidId(deviceId) && (isOwner(userId) || isAdmin());
+          && (
+            isAdmin() ||
+            (isOwner(userId)
+              && (existing().status != 'rejected' || incoming().status in ['rejected', 'logged_out', 'pending_approval'])
+              && (!(existing().status == 'rejected' && incoming().status == 'pending_approval') ||
+                (incoming().isPrimaryTrusted == false && (!('rejectedByDeviceId' in incoming()) || incoming().rejectedByDeviceId == null)))
+              && (!('approvalMethod' in incoming()) || incoming().approvalMethod != 'admin')
+              && (!(existing().status == 'pending_approval' && incoming().status == 'active' &&
+                  ('approvalMethod' in incoming()) && incoming().approvalMethod in ['device_tap', 'qr_scan']) ||
+                (('approvedByDeviceId' in incoming()) && incoming().approvedByDeviceId is string && incoming().approvedByDeviceId != deviceId
+                  && exists(/databases/$(database)/documents/users/$(userId)/sessions/$(incoming().approvedByDeviceId))
+                  && get(/databases/$(database)/documents/users/$(userId)/sessions/$(incoming().approvedByDeviceId)).data.status == 'active'))
+              && (!(existing().status == 'pending_approval' && incoming().status == 'active' &&
+                  ('approvalMethod' in incoming()) && incoming().approvalMethod == 'app_lock_pin') ||
+                (exists(/databases/$(database)/documents/users/$(userId)/private/security)
+                  && get(/databases/$(database)/documents/users/$(userId)).data.hasAppLockPin == true)))
+          );
+        allow delete: if isValidId(userId) && isValidId(deviceId) && (
+          isAdmin() ||
+          (isOwner(userId) && existing().status in ['logged_out', 'rejected'])
+        );
       }
     }
 
@@ -880,13 +923,28 @@ service cloud.firestore {
             request.auth.uid in get(/databases/$(database)/documents/chats/$(groupId)).data.participantIds &&
             (!('bannedUserIds' in get(/databases/$(database)/documents/chats/$(groupId)).data) ||
               !(request.auth.uid in get(/databases/$(database)/documents/chats/$(groupId)).data.bannedUserIds)) &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt']))
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt'])) ||
+          // Action 3: Leaving member syncs memberCount & adminIds strictly after removing self from chats/{groupId}
+          (existing().status == 'active' &&
+            incoming().memberCount >= 1 &&
+            incoming().memberCount + 1 == existing().memberCount &&
+            exists(/databases/$(database)/documents/chats/$(groupId)) &&
+            !(request.auth.uid in get(/databases/$(database)/documents/chats/$(groupId)).data.participantIds) &&
+            incoming().memberCount == get(/databases/$(database)/documents/chats/$(groupId)).data.participantIds.size() &&
+            incoming().adminIds == get(/databases/$(database)/documents/chats/$(groupId)).data.adminIds &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'adminIds', 'updatedAt']))
         ))
       );
 
       allow delete: if isValidId(groupId) && (
         isAdmin() ||
-        (isSignedIn() && (request.auth.uid in existing().adminIds || request.auth.uid == existing().creatorId))
+        (isSignedIn() && (
+          request.auth.uid in existing().adminIds ||
+          request.auth.uid == existing().creatorId ||
+          (exists(/databases/$(database)/documents/chats/$(groupId)) &&
+            get(/databases/$(database)/documents/chats/$(groupId)).data.participantIds.size() <= 1 &&
+            request.auth.uid in get(/databases/$(database)/documents/chats/$(groupId)).data.participantIds)
+        ))
       );
     }
 
@@ -927,6 +985,10 @@ service cloud.firestore {
           request.auth.uid in incoming().participantIds &&
           incoming().participantIds.size() == existing().participantIds.size() + 1 &&
           incoming().participantIds.hasAll(existing().participantIds) &&
+          (!('participantDetails' in existing()) ||
+            (('participantDetails' in incoming()) &&
+              incoming().participantDetails is map &&
+              incoming().participantDetails.diff(existing().participantDetails).affectedKeys().hasOnly([request.auth.uid]))) &&
           incoming().diff(existing()).affectedKeys().hasOnly(['participantIds', 'participantDetails', 'updatedAt'])) ||
         (request.auth.uid in existing().participantIds &&
           incoming().type == existing().type &&
@@ -953,11 +1015,20 @@ service cloud.firestore {
               'lastMessageId', 'lastMessageText', 'lastMessageSenderId',
               'lastMessageTime', 'lastMessageReadBy', 'updatedAt'
             ])) ||
-          // Action 3: Group member leaves the group themselves
+          // Action 3: Group member leaves the group themselves (cannot swap members or grant unauthorized admin role)
           (isCallerNotBanned() && existing().type == 'group' &&
             !(request.auth.uid in incoming().participantIds) &&
-            (!('adminIds' in incoming()) || !(request.auth.uid in incoming().adminIds)) &&
+            existing().participantIds.hasAll(incoming().participantIds) &&
             incoming().participantIds.size() + 1 == existing().participantIds.size() &&
+            (!('adminIds' in incoming()) || (
+              !(request.auth.uid in incoming().adminIds) &&
+              incoming().participantIds.hasAll(incoming().adminIds) &&
+              (
+                (('adminIds' in existing()) && request.auth.uid in existing().adminIds) ||
+                (!('adminIds' in existing()) && incoming().adminIds.size() == 0) ||
+                (('adminIds' in existing()) && incoming().adminIds == existing().adminIds)
+              )
+            )) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'participantIds', 'adminIds', 'lastMessageId', 'lastMessageText',
               'lastMessageSenderId', 'lastMessageTime', 'lastMessageReadBy', 'updatedAt'
@@ -965,11 +1036,16 @@ service cloud.firestore {
           // Action 4: Direct chat leave when removing self
           (existing().type == 'direct' &&
             incoming().participantIds.size() + 1 == existing().participantIds.size() &&
+            existing().participantIds.hasAll(incoming().participantIds) &&
             incoming().diff(existing()).affectedKeys().hasOnly(['participantIds', 'updatedAt']) &&
             !(request.auth.uid in incoming().participantIds)) ||
           // Action 5: Claim expired suspension sync after master profile reinstated
           (isCallerNotBanned() &&
             (!('isSuspended' in incoming()) || incoming().isSuspended == false) &&
+            (!('participantDetails' in existing()) ||
+              (('participantDetails' in incoming()) &&
+                incoming().participantDetails is map &&
+                incoming().participantDetails.diff(existing().participantDetails).affectedKeys().hasOnly([request.auth.uid]))) &&
             incoming().diff(existing()).affectedKeys().hasOnly(['participantDetails', 'isSuspended', 'suspendedUserId', 'suspendedUserName'])) ||
           // Action 6: Sync read receipt for last message preview in inbox
           (incoming().diff(existing()).affectedKeys().hasOnly(['lastMessageReadBy']) &&
@@ -1041,7 +1117,9 @@ service cloud.firestore {
           isOwner(reqUserId) ||
           (isSignedIn() && (
             request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.adminIds ||
-            request.auth.uid == get(/databases/$(database)/documents/chats/$(chatId)).data.creatorId
+            request.auth.uid == get(/databases/$(database)/documents/chats/$(chatId)).data.creatorId ||
+            (get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds.size() <= 1 &&
+              request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds)
           ))
         );
       }

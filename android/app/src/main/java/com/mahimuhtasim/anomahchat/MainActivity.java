@@ -709,6 +709,23 @@ public class MainActivity extends BridgeActivity {
         });
     }
 
+    private void notifyWebViewDownloadError(final String reasonCode) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    WebView webView = getBridge().getWebView();
+                    if (webView != null) {
+                        String safeCode = reasonCode != null ? reasonCode.replace("'", "") : "unknown";
+                        webView.evaluateJavascript("if (window.onNativeApkDownloadError) { window.onNativeApkDownloadError('" + safeCode + "'); }", null);
+                    }
+                } catch (Exception e) {
+                    e.printStackTrace();
+                }
+            }
+        });
+    }
+
     @Override
     public void onDestroy() {
         super.onDestroy();
@@ -824,11 +841,11 @@ public class MainActivity extends BridgeActivity {
 
                                         if (!downloadSucceeded) {
                                             cleanOldUpdateFiles();
+                                            notifyWebViewDownloadError("download_failed");
                                             Toast.makeText(MainActivity.this, "আপডেট ডাউনলোড সম্পন্ন হয়নি। অনুগ্রহ করে আবার চেষ্টা করুন।", Toast.LENGTH_LONG).show();
                                             return;
                                         }
 
-                                        notifyWebViewDownloadFinished();
                                         Uri downloadedUri = manager.getUriForDownloadedFile(activeDownloadId);
                                         File pubFile = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "AnomahChat-Update.apk");
 
@@ -838,9 +855,12 @@ public class MainActivity extends BridgeActivity {
                                             } catch (Exception ignored) {
                                             }
                                             cleanOldUpdateFiles();
+                                            notifyWebViewDownloadError("sha256_mismatch");
                                             Toast.makeText(MainActivity.this, "নিরাপত্তা সতর্কতা: APK SHA-256 যাচাই ব্যর্থ হয়েছে। ইনস্টল বাতিল করা হলো।", Toast.LENGTH_LONG).show();
                                             return;
                                         }
+
+                                        notifyWebViewDownloadFinished();
 
                                         if (downloadedUri != null) {
                                             promptInstallFromUri(downloadedUri);

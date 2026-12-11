@@ -13,6 +13,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import type { CallSignalData, ChatMessage, ChatRoom, UserProfile } from '../types/chat';
+import { sanitizeAvatarUrl } from '../utils/avatarUtils';
 
 export const RTC_ICE_CONFIG: RTCConfiguration = {
   iceServers: [
@@ -50,10 +51,10 @@ export async function createCallSignal(params: {
     chatId: params.chatId,
     callerId: params.caller.userId,
     callerName: params.caller.displayName.slice(0, 100),
-    callerPhoto: (params.caller.photoURL || '').slice(0, 1000),
+    callerPhoto: sanitizeAvatarUrl(params.caller.photoURL, params.caller.displayName, params.caller.userId),
     calleeId: params.calleeId,
     calleeName: params.calleeName.slice(0, 100),
-    calleePhoto: (params.calleePhoto || '').slice(0, 1000),
+    calleePhoto: sanitizeAvatarUrl(params.calleePhoto, params.calleeName, params.calleeId),
     type: params.type,
     status: 'ringing',
     offer: {
@@ -312,7 +313,7 @@ export async function logCallToChat(params: {
       chatId: params.chatId,
       senderId: params.currentUser.userId,
       senderName: (params.currentUser.displayName || 'User').slice(0, 100),
-      senderPhoto: (params.currentUser.photoURL || '').slice(0, 1000),
+      senderPhoto: sanitizeAvatarUrl(params.currentUser.photoURL, params.currentUser.displayName, params.currentUser.userId),
       text: summaryText,
       type: 'call',
       callId: safeCallId,

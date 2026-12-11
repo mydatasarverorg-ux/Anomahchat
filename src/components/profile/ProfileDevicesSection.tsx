@@ -162,14 +162,14 @@ export function ProfileDevicesSection({
           {bn ? 'লগইন সুরক্ষা নীতি' : 'Login Protection'}
         </div>
 
-        <div className="p-4 sm:p-5 bg-slate-950/60 border border-slate-800 rounded-2xl flex items-center justify-between gap-4">
+        <div className="p-4 sm:p-5 bg-slate-950/40 border border-slate-800/80 rounded-2xl flex items-center justify-between gap-4">
           <div className="flex items-start gap-3.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center text-sky-400 shrink-0 mt-0.5">
               <ShieldCheck className="w-4 h-4" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs font-semibold text-white">
+                <span className="text-[13px] font-semibold text-white">
                   {bn
                     ? 'নতুন ডিভাইস লগইন সুরক্ষা (2FA / QR)'
                     : 'New Device Login Protection (2FA / QR)'}
@@ -196,8 +196,8 @@ export function ProfileDevicesSection({
                     : 'New device logins require QR scan or trusted-device approval for all accounts.'
                   : policyMode === 'off'
                   ? bn
-                    ? 'বর্তমানে নতুন ডিভাইস 2FA যাচাই বন্ধ রয়েছে (শুধু কোটা পূর্ণ হলে অনুমোদন চাইবে)।'
-                    : '2FA quarantine is off (approval only triggers when your device quota is full).'
+                    ? 'বর্তমানে নতুন ডিভাইস যাচাই বন্ধ রয়েছে (শুধু ডিভাইস সীমা পূর্ণ হলে অনুমোদন চাইবে)।'
+                    : 'Off by admin (approval is only requested when your device limit is reached).'
                   : userEffective2FA
                   ? bn
                     ? 'চালু আছে: নতুন ফোন বা পিসিতে লগইনে আপনার মূল ডিভাইসের অনুমোদন লাগবে।'
@@ -280,10 +280,10 @@ export function ProfileDevicesSection({
           </div>
         </div>
 
-        <div className="bg-slate-950/60 border border-slate-800 rounded-2xl overflow-hidden">
+        <div className="bg-slate-950/40 border border-slate-800/80 rounded-2xl overflow-hidden">
           {/* Toolbar */}
-          <div className="px-4 sm:px-5 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
-            <span className="text-xs font-medium text-slate-300">
+          <div className="px-4 sm:px-5 py-3 border-b border-slate-800/70 flex flex-wrap items-center justify-between gap-2.5">
+            <span className="text-[13px] font-medium text-slate-300">
               {bn
                 ? `মোট ${activeSessions.length}টি সংযুক্ত সেশন`
                 : `${activeSessions.length} connected session${activeSessions.length === 1 ? '' : 's'}`}
@@ -461,7 +461,7 @@ export function ProfileDevicesSection({
                         </div>
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-xs font-semibold text-white truncate max-w-[210px]">
+                            <span className="text-[13px] font-semibold text-white truncate max-w-[210px]">
                               {sess.deviceLabel}
                             </span>
                             <span className="text-[11px] text-slate-400 font-mono">
@@ -846,8 +846,8 @@ export function ProfileDevicesSection({
           <div className="text-xs font-semibold text-slate-400 px-0.5">
             {bn ? 'সাম্প্রতিক ও ব্লকড সেশন ইতিহাস' : 'Recent & Blocked Session History'}
           </div>
-          <div className="bg-slate-950/60 border border-slate-800 rounded-2xl overflow-hidden">
-            <div className="divide-y divide-slate-800/80 max-h-56 overflow-y-auto">
+          <div className="bg-slate-950/40 border border-slate-800/80 rounded-2xl overflow-hidden">
+            <div className="divide-y divide-slate-800/70 max-h-56 overflow-y-auto">
               {historySessions.map((sess) => {
                 const isRejected = sess.status === 'rejected';
                 return (

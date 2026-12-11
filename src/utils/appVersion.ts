@@ -1,10 +1,10 @@
 import { Capacitor } from '@capacitor/core';
 
 export const APP_VERSION = {
-  versionName: '1.0.16',
-  versionCode: 116,
+  versionName: '1.0.17',
+  versionCode: 117,
   channel: 'Stable',
-  buildDate: '2026-11-27',
+  buildDate: '2026-12-11',
 };
 
 /**

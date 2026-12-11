@@ -7,6 +7,8 @@ import {
   query,
   where,
   orderBy,
+  limit,
+  limitToLast,
   onSnapshot,
   updateDoc,
   deleteDoc,
@@ -24,6 +26,7 @@ import {
   syncBanStateToPhoneRegistry,
   clearExpiredSelfBanFromPhoneRegistry,
 } from './phoneRegistryService';
+import { isUserAccountDeleted, sanitizeAvatarUrl } from '../utils/avatarUtils';
 import type {
   UserProfile,
   UserReport,
@@ -526,7 +529,7 @@ export async function stampReportTargetSnapshot(
 // Subscribe to all reports (Admin only)
 export function subscribeToReports(callback: (reports: UserReport[]) => void): Unsubscribe {
   const path = 'reports';
-  const q = query(collection(db, path));
+  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(300));
   return onSnapshot(
     q,
     (snapshot) => {
@@ -702,7 +705,7 @@ export async function deleteAnnouncement(announcementId: string, adminEmail: str
 // Subscribe to admin audit logs (Admin only)
 export function subscribeToAdminLogs(callback: (logs: AdminAuditLog[]) => void): Unsubscribe {
   const path = 'admin_logs';
-  const q = query(collection(db, path));
+  const q = query(collection(db, path), orderBy('timestamp', 'desc'), limit(300));
   return onSnapshot(
     q,
     (snapshot) => {
@@ -822,7 +825,7 @@ export function subscribeToRecoveryRequests(
   callback: (requests: PasswordRecoveryRequest[]) => void
 ): Unsubscribe {
   const path = 'recovery_requests';
-  const q = query(collection(db, path));
+  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(300));
   return onSnapshot(
     q,
     (snapshot) => {
@@ -1025,17 +1028,18 @@ export async function backfillDirectoryFromUsers(users: UserProfile[]): Promise<
   for (const u of users) {
     if (!u?.userId) continue;
     try {
+      const deleted = isUserAccountDeleted(u);
       const payload: Record<string, unknown> = {
         userId: u.userId,
-        displayName: (u.displayName || 'User').slice(0, 100),
-        photoURL: (u.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${u.userId}`).slice(0, 1000),
-        about: (u.about || 'Available | Using Anomah Chat').slice(0, 200),
-        status: u.status || 'active',
-        isOnline: Boolean(u.isOnline),
+        displayName: deleted ? 'Deleted Account' : (u.displayName || 'User').slice(0, 100),
+        photoURL: deleted ? '' : sanitizeAvatarUrl(u.photoURL, u.displayName, u.userId),
+        about: deleted ? '' : (u.about || 'Available | Using Anomah Chat').slice(0, 200),
+        status: deleted ? 'deleted' : u.status || 'active',
+        isOnline: deleted ? false : Boolean(u.isOnline),
         lastSeen: u.lastSeen || u.createdAt || new Date().toISOString(),
         isBanned: Boolean(u.isBanned),
       };
-      if (u.username) {
+      if (!deleted && u.username) {
         payload.username = u.username.toLowerCase();
       }
       await setDoc(doc(db, 'directory', u.userId), payload, { merge: true });
@@ -1053,7 +1057,7 @@ export function subscribeToAllChatsForAdmin(
   callback: (chats: ChatRoom[]) => void
 ): Unsubscribe {
   const path = 'chats';
-  const q = query(collection(db, path));
+  const q = query(collection(db, path), orderBy('updatedAt', 'desc'), limit(250));
   return onSnapshot(
     q,
     (snapshot) => {
@@ -1079,7 +1083,7 @@ export function subscribeToChatMessagesForAdmin(
   callback: (messages: ChatMessage[]) => void
 ): Unsubscribe {
   const path = `chats/${chatId}/messages`;
-  const q = query(collection(db, path), orderBy('createdAt', 'asc'));
+  const q = query(collection(db, path), orderBy('createdAt', 'asc'), limitToLast(300));
   return onSnapshot(
     q,
     (snapshot) => {

@@ -243,7 +243,8 @@ export interface AdminAuditLog {
     | 'force_logout_device'
     | 'approve_device_session'
     | 'admin_device_login'
-    | 'unlock_phone_cooldown';
+    | 'unlock_phone_cooldown'
+    | 'publish_release';
   targetId?: string;
   targetName?: string;
   details: string;

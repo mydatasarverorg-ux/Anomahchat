@@ -1,15 +1,17 @@
 import {
-  AtSign,
   CheckCircle2,
+  Clock,
   Eye,
   EyeOff,
   KeyRound,
   Lock,
   MailCheck,
+  Phone,
   Smartphone,
 } from 'lucide-react';
 import type { User as FirebaseUser } from 'firebase/auth';
 import type { UserProfile } from '../../types/chat';
+import type { PhoneSlotStatus } from '../../services/phoneRegistryService';
 
 interface ProfileSecuritySectionProps {
   language: 'en' | 'bn';
@@ -18,9 +20,14 @@ interface ProfileSecuritySectionProps {
   firebaseUser: FirebaseUser | null;
   hasPasswordProvider: boolean;
   saving: boolean;
-  username: string;
-  setUsername: (v: string) => void;
-  usernameStatus: 'idle' | 'checking' | 'available' | 'taken';
+  phoneNumber: string;
+  setPhoneNumber: (v: string) => void;
+  discoverableByPhone: boolean;
+  setDiscoverableByPhone: (fn: (prev: boolean) => boolean) => void;
+  phoneSlotStatus: PhoneSlotStatus | null;
+  cooldownInfo: number | null;
+  hasPrivacyChanges: boolean;
+  onSavePrivacySettings: () => void;
   appLockPinInput: string;
   setAppLockPinInput: (v: string) => void;
   showPin: boolean;
@@ -37,7 +44,7 @@ interface ProfileSecuritySectionProps {
   setShowCurrentPassword: (fn: (prev: boolean) => boolean) => void;
   showNewPassword: boolean;
   setShowNewPassword: (fn: (prev: boolean) => boolean) => void;
-  onSaveSecurityAndPin: () => void;
+  onSavePin: () => void;
   onLockAppNow: () => void;
   onRemoveAppLock: () => void;
   onChangePassword: (e: React.FormEvent) => void;
@@ -52,9 +59,14 @@ export function ProfileSecuritySection({
   firebaseUser,
   hasPasswordProvider,
   saving,
-  username,
-  setUsername,
-  usernameStatus,
+  phoneNumber,
+  setPhoneNumber,
+  discoverableByPhone,
+  setDiscoverableByPhone,
+  phoneSlotStatus,
+  cooldownInfo,
+  hasPrivacyChanges,
+  onSavePrivacySettings,
   appLockPinInput,
   setAppLockPinInput,
   showPin,
@@ -71,7 +83,7 @@ export function ProfileSecuritySection({
   setShowCurrentPassword,
   showNewPassword,
   setShowNewPassword,
-  onSaveSecurityAndPin,
+  onSavePin,
   onLockAppNow,
   onRemoveAppLock,
   onChangePassword,
@@ -83,31 +95,156 @@ export function ProfileSecuritySection({
     confirmPassword.length > 0 && newPassword === confirmPassword;
   const passwordsMismatch =
     confirmPassword.length > 0 && newPassword !== confirmPassword;
-  const pinDirty = appLockPinInput.trim().length > 0;
-  const usernameDirty =
-    username.trim().toLowerCase().replace(/^@/, '') !== (user?.username || '');
+  const pinDirty = appLockPinInput.trim().length >= 4;
 
   return (
     <div className="space-y-6">
       {/* Page Title */}
       <div className="pb-4 border-b border-slate-800">
         <h4 className="text-base font-bold text-white tracking-tight">
-          {t('tabSecurity')}
+          {bn ? 'প্রাইভেসি ও নিরাপত্তা' : 'Privacy & Security'}
         </h4>
         <p className="text-xs text-slate-400 mt-1 leading-relaxed">
           {bn
-            ? 'ইমেইল ভেরিফিকেশন, ইউজারনেম, দ্রুত অ্যাপ-লক পিন এবং পাসওয়ার্ড নিরাপত্তা পরিচালনা করুন।'
-            : 'Manage email verification, your unique @username handle, quick App-Lock PIN, and account password.'}
+            ? 'নম্বর প্রাইভেসি, ইমেইল ভেরিফিকেশন, অ্যাপ-লক পিন এবং পাসওয়ার্ড নিরাপত্তা নিয়ন্ত্রণ করুন।'
+            : 'Manage phone discovery privacy, email verification, App-Lock PIN, and account password.'}
         </p>
       </div>
 
-      {/* Group 1: Verification & Device Access */}
+      {/* Group 1: Phone & Discovery Privacy */}
+      <div className="space-y-2.5">
+        <div className="text-xs font-semibold text-slate-400 px-0.5">
+          {bn ? 'মোবাইল নম্বর ও প্রাইভেসি' : 'Contact & Discovery Privacy'}
+        </div>
+
+        <div className="bg-slate-950/40 border border-slate-800/80 rounded-2xl divide-y divide-slate-800/70 overflow-hidden">
+          <div className="p-4 sm:p-5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="block text-[13px] font-semibold text-white">
+                {bn ? 'মোবাইল নম্বর' : 'Mobile Number'}
+              </label>
+              {phoneSlotStatus &&
+                ((phoneSlotStatus.isBlocked &&
+                  !phoneSlotStatus.containsUid(user?.userId)) ||
+                  (phoneSlotStatus.usedSlots >= phoneSlotStatus.maxLimit &&
+                    !phoneSlotStatus.containsUid(user?.userId))) && (
+                  <span
+                    className={`text-[11px] font-medium ${
+                      phoneSlotStatus.isBlocked ? 'text-rose-400' : 'text-amber-400'
+                    }`}
+                  >
+                    {phoneSlotStatus.isBlocked
+                      ? bn
+                        ? 'নম্বর সীমাবদ্ধ'
+                        : 'Restricted'
+                      : bn
+                      ? 'সর্বোচ্চ অ্যাকাউন্ট সীমা পূর্ণ'
+                      : 'Account limit reached'}
+                  </span>
+                )}
+            </div>
+
+            <div className="relative">
+              <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="tel"
+                value={phoneNumber}
+                onChange={(e) => setPhoneNumber(e.target.value)}
+                className="w-full min-h-[42px] pl-10 pr-3.5 py-2 bg-slate-900 border border-slate-700 rounded-xl text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 font-mono transition"
+                placeholder="+880 1XXX-XXXXXX"
+                maxLength={50}
+              />
+            </div>
+
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              {bn
+                ? 'ব্যক্তিগত ও প্রোফাইলে অপ্রদর্শিত · প্রতি নম্বরে সর্বোচ্চ ৩টি অ্যাকাউন্ট।'
+                : 'Private & hidden from your profile · Maximum 3 accounts per number.'}
+            </p>
+
+            {user?.initialPhoneNumber &&
+              user.initialPhoneNumber !== user.phoneNumber && (
+                <div className="text-[11px] text-slate-400 flex items-center justify-between pt-1">
+                  <span>
+                    {bn ? 'প্রথম রেজিস্ট্রিকৃত নম্বর:' : 'First Registered Number:'}
+                  </span>
+                  <span className="font-mono text-amber-300">
+                    {user.initialPhoneNumber}
+                  </span>
+                </div>
+              )}
+
+            {cooldownInfo && (
+              <div className="px-3 py-2 bg-amber-950/25 border border-amber-500/30 rounded-xl text-[11px] text-amber-200 flex items-center gap-2">
+                <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span>
+                  {bn
+                    ? `নম্বর পরিবর্তনের ৩০-দিনের নিরাপত্তা কুলডাউন সক্রিয় (${cooldownInfo} দিন বাকি)।`
+                    : `30-day number change cooldown active (${cooldownInfo} day(s) left).`}
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div className="p-4 sm:px-5 flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <div className="text-[13px] font-semibold text-white">
+                {bn
+                  ? 'সঠিক মোবাইল নম্বর দিয়ে বন্ধুদের খুঁজতে দিন'
+                  : 'Allow friends to find me by exact mobile number'}
+              </div>
+              <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
+                {bn
+                  ? 'শুধুমাত্র যাদের কাছে আপনার সম্পূর্ণ নম্বর আছে, তারাই আপনাকে খুঁজে পাবেন।'
+                  : 'Only friends who already have your exact number can search for you.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={discoverableByPhone}
+              onClick={() => setDiscoverableByPhone((prev) => !prev)}
+              className={`w-11 h-6 rounded-full transition relative shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50 ${
+                discoverableByPhone ? 'bg-emerald-500' : 'bg-slate-700'
+              }`}
+            >
+              <span
+                className={`block w-4 h-4 bg-white rounded-full shadow transition-transform ${
+                  discoverableByPhone ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3">
+            <span className="text-[11px] text-slate-400">
+              {hasPrivacyChanges
+                ? bn
+                  ? 'অসংরক্ষিত প্রাইভেসি পরিবর্তন রয়েছে'
+                  : 'Unsaved privacy changes'
+                : bn
+                ? 'প্রাইভেসি সেটিংস সংরক্ষিত'
+                : 'Privacy settings saved'}
+            </span>
+            <button
+              type="button"
+              onClick={onSavePrivacySettings}
+              disabled={saving || !hasPrivacyChanges}
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold disabled:opacity-50 cursor-pointer transition whitespace-nowrap shrink-0"
+            >
+              {saving ? t('saving') : bn ? 'প্রাইভেসি সংরক্ষণ' : 'Save Privacy'}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Group 2: Verification & Device Access */}
       <div className="space-y-2.5">
         <div className="text-xs font-semibold text-slate-400 px-0.5">
           {bn ? 'অ্যাকাউন্ট ভেরিফিকেশন ও দ্রুত প্রবেশ' : 'Account Verification & Quick Access'}
         </div>
 
-        <div className="bg-slate-950/60 border border-slate-800 rounded-2xl divide-y divide-slate-800/80 overflow-hidden">
+        <div className="bg-slate-950/40 border border-slate-800/80 rounded-2xl divide-y divide-slate-800/70 overflow-hidden">
           <div className="p-4 sm:px-5 flex items-center justify-between gap-4">
             <div className="flex items-center gap-3.5 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center shrink-0">
@@ -119,7 +256,7 @@ export function ProfileSecuritySection({
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-xs font-semibold text-white">
+                  <span className="text-[13px] font-semibold text-white">
                     {firebaseUser?.emailVerified
                       ? bn
                         ? 'ইমেইল ভেরিফায়েড'
@@ -158,15 +295,13 @@ export function ProfileSecuritySection({
                 <Smartphone className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <div className="text-xs font-semibold text-white">
-                  {bn
-                    ? 'এই ডিভাইসে অ্যাকাউন্ট শর্টকাট কার্ড সংরক্ষণ'
-                    : 'Save Account Shortcut Card on This Device'}
+                <div className="text-[13px] font-semibold text-white">
+                  {bn ? 'এই ডিভাইসে আমার অ্যাকাউন্ট মনে রাখুন' : 'Remember me on this device'}
                 </div>
                 <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
                   {bn
-                    ? 'লগআউট করার পরও নাম ও মাস্কড ইমেইল কার্ড হিসেবে থাকবে (পাসওয়ার্ড বা পিন কখনো সংরক্ষণ হয় না)।'
-                    : 'Displays your masked profile card on the login screen for faster sign-in. Passwords and PINs are never stored.'}
+                    ? 'সাইন-আউটের পর লগইন স্ক্রিনে দ্রুত প্রবেশের জন্য আপনার প্রোফাইল কার্ড দেখাবে (পাসওয়ার্ড কখনো সংরক্ষণ হয় না)।'
+                    : 'Keep a quick sign-in profile card on the login screen after signing out. Passwords are never saved.'}
                 </p>
               </div>
             </div>
@@ -190,11 +325,11 @@ export function ProfileSecuritySection({
         </div>
       </div>
 
-      {/* Group 2: Username & Quick App-Lock PIN */}
+      {/* Group 3: Quick App-Lock PIN */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2 px-0.5">
           <span className="text-xs font-semibold text-slate-400">
-            {t('usernamePinConfigTitle')}
+            {bn ? 'অ্যাপ-লক পিন' : 'App-Lock PIN'}
           </span>
           {user?.hasAppLockPin && (
             <span className="text-[11px] font-medium text-emerald-400 inline-flex items-center gap-1.5">
@@ -204,88 +339,50 @@ export function ProfileSecuritySection({
           )}
         </div>
 
-        <div className="p-4 sm:p-5 bg-slate-950/60 border border-slate-800 rounded-2xl space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {/* Unique Username */}
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-slate-300">
-                {t('uniqueUsernameLabel')}
+        <div className="p-4 sm:p-5 bg-slate-950/40 border border-slate-800/80 rounded-2xl space-y-4">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-[13px] font-medium text-slate-300">
+                {t('secretPinLabel')}
               </label>
-              <div className="relative">
-                <AtSign className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder={t('usernamePlaceholder')}
-                  className="w-full min-h-[38px] pl-8 pr-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 transition"
-                />
-              </div>
-              <div className="text-[11px] min-h-[16px]">
-                {usernameStatus === 'checking' && (
-                  <span className="text-slate-400">{t('checkingUsername')}</span>
-                )}
-                {usernameStatus === 'available' && (
-                  <span className="text-emerald-400">{t('usernameAvailable')}</span>
-                )}
-                {usernameStatus === 'taken' && (
-                  <span className="text-rose-400">{t('usernameTaken')}</span>
-                )}
-                {usernameStatus === 'idle' && (
-                  <span className="text-slate-400">
-                    {bn
-                      ? 'বন্ধুরা @username দিয়ে সরাসরি খুঁজে পাবে।'
-                      : 'Friends can find you directly via @username.'}
-                  </span>
-                )}
-              </div>
+              {appLockPinInput.length > 0 && (
+                <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                  {appLockPinInput.length}/6
+                </span>
+              )}
             </div>
-
-            {/* Quick App-Lock PIN */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <label className="block text-xs font-medium text-slate-300">
-                  {t('secretPinLabel')}
-                </label>
-                {appLockPinInput.length > 0 && (
-                  <span className="text-[11px] font-mono tabular-nums text-slate-400">
-                    {appLockPinInput.length}/6
-                  </span>
-                )}
-              </div>
-              <div className="relative">
-                <input
-                  type={showPin ? 'text' : 'password'}
-                  inputMode="numeric"
-                  value={appLockPinInput}
-                  onChange={(e) =>
-                    setAppLockPinInput(e.target.value.replace(/\D/g, '').slice(0, 6))
-                  }
-                  placeholder={
-                    user?.hasAppLockPin
-                      ? bn
-                        ? 'নতুন ৪-৬ ডিজিট পিন'
-                        : 'New 4-6 digit PIN'
-                      : t('secretPinPlaceholder')
-                  }
-                  className="w-full min-h-[38px] pl-3 pr-9 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 font-mono tracking-widest transition"
-                  maxLength={6}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPin(!showPin)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-white cursor-pointer"
-                  aria-label="Toggle PIN visibility"
-                >
-                  {showPin ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                </button>
-              </div>
-              <p className="text-[11px] text-slate-400 leading-relaxed">
-                {bn
-                  ? 'অ্যাপ খুললে ৪-৬ ডিজিটের পিন দিয়ে ১ ক্লিকে আনলক হবে।'
-                  : 'Unlock messenger in 1 tap with a 4-6 digit PIN.'}
-              </p>
+            <div className="relative">
+              <input
+                type={showPin ? 'text' : 'password'}
+                inputMode="numeric"
+                value={appLockPinInput}
+                onChange={(e) =>
+                  setAppLockPinInput(e.target.value.replace(/\D/g, '').slice(0, 6))
+                }
+                placeholder={
+                  user?.hasAppLockPin
+                    ? bn
+                      ? 'নতুন ৪-৬ ডিজিট পিন'
+                      : 'New 4-6 digit PIN'
+                    : t('secretPinPlaceholder')
+                }
+                className="w-full min-h-[40px] pl-3 pr-9 py-2 bg-slate-900 border border-slate-700 rounded-xl text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 font-mono tracking-widest transition"
+                maxLength={6}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPin(!showPin)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-white cursor-pointer"
+                aria-label="Toggle PIN visibility"
+              >
+                {showPin ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              </button>
             </div>
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              {bn
+                ? 'অ্যাপ খুললে ৪-৬ ডিজিটের পিন দিয়ে ১ ক্লিকে আনলক হবে।'
+                : 'Unlock messenger in 1 tap with a 4-6 digit PIN.'}
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-slate-800/80">
@@ -315,17 +412,17 @@ export function ProfileSecuritySection({
 
             <button
               type="button"
-              onClick={onSaveSecurityAndPin}
-              disabled={saving || (!pinDirty && !usernameDirty)}
+              onClick={onSavePin}
+              disabled={saving || !pinDirty}
               className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold disabled:opacity-50 cursor-pointer transition whitespace-nowrap shrink-0 ml-auto"
             >
-              {saving ? t('saving') : t('updatePinUsernameBtn')}
+              {saving ? t('saving') : bn ? 'পিন সেট করুন' : 'Set App-Lock PIN'}
             </button>
           </div>
         </div>
       </div>
 
-      {/* Group 3: Password Change / Recovery */}
+      {/* Group 4: Password Change / Recovery */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2 px-0.5">
           <span className="text-xs font-semibold text-slate-400">
@@ -341,13 +438,13 @@ export function ProfileSecuritySection({
 
         <form
           onSubmit={onChangePassword}
-          className="p-4 sm:p-5 bg-slate-950/60 border border-slate-800 rounded-2xl space-y-4"
+          className="p-4 sm:p-5 bg-slate-950/40 border border-slate-800/80 rounded-2xl space-y-4"
         >
           {hasPasswordProvider ? (
             <>
               <div className="space-y-3.5">
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-medium text-slate-300">
+                  <label className="block text-[13px] font-medium text-slate-300">
                     {t('currentPasswordLabel')} <span className="text-rose-400">*</span>
                   </label>
                   <div className="relative">
@@ -358,7 +455,7 @@ export function ProfileSecuritySection({
                       placeholder={t('currentPasswordPlaceholder')}
                       autoComplete="current-password"
                       required
-                      className="w-full min-h-[38px] px-3 pr-9 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 transition"
+                      className="w-full min-h-[40px] px-3 pr-9 py-2 bg-slate-900 border border-slate-700 rounded-xl text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 transition"
                     />
                     <button
                       type="button"
@@ -377,7 +474,7 @@ export function ProfileSecuritySection({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div className="space-y-1.5">
-                    <label className="block text-xs font-medium text-slate-300">
+                    <label className="block text-[13px] font-medium text-slate-300">
                       {t('newPasswordLabel')} <span className="text-rose-400">*</span>
                     </label>
                     <div className="relative">
@@ -389,7 +486,7 @@ export function ProfileSecuritySection({
                         autoComplete="new-password"
                         minLength={6}
                         required
-                        className="w-full min-h-[38px] px-3 pr-9 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 transition"
+                        className="w-full min-h-[40px] px-3 pr-9 py-2 bg-slate-900 border border-slate-700 rounded-xl text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 transition"
                       />
                       <button
                         type="button"
@@ -410,7 +507,7 @@ export function ProfileSecuritySection({
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="block text-xs font-medium text-slate-300">
+                    <label className="block text-[13px] font-medium text-slate-300">
                       {t('confirmPasswordLabel')} <span className="text-rose-400">*</span>
                     </label>
                     <input
@@ -421,7 +518,7 @@ export function ProfileSecuritySection({
                       autoComplete="new-password"
                       minLength={6}
                       required
-                      className={`w-full min-h-[38px] px-3 py-2 bg-slate-900 border rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none transition ${
+                      className={`w-full min-h-[40px] px-3 py-2 bg-slate-900 border rounded-xl text-[13px] text-white placeholder-slate-500 focus:outline-none transition ${
                         passwordsMismatch
                           ? 'border-rose-500/60 focus:border-rose-500 focus:ring-2 focus:ring-rose-500/15'
                           : 'border-slate-700 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15'

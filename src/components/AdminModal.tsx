@@ -36,6 +36,8 @@ import {
   stampReportTargetSnapshot,
 } from '../services/adminService';
 import { hashPhoneForRegistry } from '../utils/phoneUtils';
+import { finalizeExpiredAccountDeletion } from '../services/chatService';
+import { isUserAccountDeleted } from '../utils/avatarUtils';
 import {
   subscribeToPhoneRegistries,
   backfillPhoneRegistryFromUsers,
@@ -119,10 +121,10 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
   const [releaseApkSha256, setReleaseApkSha256] = useState('');
   const [releaseFileSizeText, setReleaseFileSizeText] = useState('');
   const [releaseChangelogEn, setReleaseChangelogEn] = useState(
-    '• Enhanced Account Security: PBKDF2 PIN Lock & Immutable Suspension Enforcement\n• Safer In-App Updates: Fail-Closed SHA-256 Verification & Hardened Media Rules\n• Stronger Privacy Defaults & Android WebView Security Improvements (Mahi A13)'
+    '• Enhanced Account Security: PBKDF2 PIN Lock & Immutable Suspension Enforcement\n• Safer In-App Updates: Fail-Closed SHA-256 Verification & Hardened Media Rules\n• Stronger Privacy Defaults & Android WebView Security Improvements (Mahi A16)'
   );
   const [releaseChangelogBn, setReleaseChangelogBn] = useState(
-    '• আরও শক্তিশালী অ্যাকাউন্ট নিরাপত্তা: PBKDF2 পিন লক ও স্থায়ী সাসপেনশন সুরক্ষা\n• নিরাপদ ইন-অ্যাপ আপডেট: বাধ্যতামূলক SHA-256 যাচাই ও সুরক্ষিত মিডিয়া নিয়ম\n• ফোন ডিসকভারি প্রাইভেসি উন্নয়ন ও অ্যান্ড্রয়েড নিরাপত্তা আপডেট (Mahi A13)'
+    '• আরও শক্তিশালী অ্যাকাউন্ট নিরাপত্তা: PBKDF2 পিন লক ও স্থায়ী সাসপেনশন সুরক্ষা\n• নিরাপদ ইন-অ্যাপ আপডেট: বাধ্যতামূলক SHA-256 যাচাই ও সুরক্ষিত মিডিয়া নিয়ম\n• ফোন ডিসকভারি প্রাইভেসি উন্নয়ন ও অ্যান্ড্রয়েড নিরাপত্তা আপডেট (Mahi A16)'
   );
   const [releaseForceUpdate, setReleaseForceUpdate] = useState(false);
   const [publishingRelease, setPublishingRelease] = useState(false);
@@ -131,13 +133,14 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
 
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
   const [userSearch, setUserSearch] = useState('');
-  const [userFilter, setUserFilter] = useState<'all' | 'active' | 'banned' | 'warned' | 'online'>('all');
+  const [userFilter, setUserFilter] = useState<'all' | 'active' | 'banned' | 'warned' | 'online' | 'deleted'>('all');
   const [selectedDossierUser, setSelectedDossierUser] = useState<UserProfile | null>(null);
   const [isClearingLock, setIsClearingLock] = useState(false);
   const [copiedText, setCopiedText] = useState<string | null>(null);
   const didBackfillRef = useRef(false);
   const lastPhoneSyncSigRef = useRef<string>('');
   const stampedReportIdsRef = useRef<Set<string>>(new Set());
+  const anonymizedExpiredUidsRef = useRef<Set<string>>(new Set());
   const [phoneRegistries, setPhoneRegistries] = useState<PhoneRegistryEntry[]>([]);
   const [phoneHashByUserId, setPhoneHashByUserId] = useState<Record<string, string>>({});
   const [phoneActionBusy, setPhoneActionBusy] = useState(false);
@@ -158,6 +161,14 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
 
   const handleInspectUserChats = (targetUser: UserProfile) => {
+    if (isUserAccountDeleted(targetUser)) {
+      setActionErrorMsg(
+        language === 'bn'
+          ? 'এই অ্যাকাউন্টটি স্থায়ীভাবে ডিলিট হয়ে গেছে — চ্যাট পরিদর্শন বন্ধ আছে।'
+          : 'This account has been permanently deleted — chat inspection is disabled.'
+      );
+      return;
+    }
     setTargetUserChatFilter(targetUser);
     setSelectedDossierUser(null);
     setHighlightedMessageId(null);
@@ -242,6 +253,21 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
     );
     return () => unsubscribe();
   }, []);
+
+  // Automatically finalize & strip non-essential data for accounts whose 15-day deletion grace period expired
+  useEffect(() => {
+    if (usersList.length === 0) return;
+    for (const u of usersList) {
+      if (
+        isUserAccountDeleted(u) &&
+        u.status !== 'deleted' &&
+        !anonymizedExpiredUidsRef.current.has(u.userId)
+      ) {
+        anonymizedExpiredUidsRef.current.add(u.userId);
+        finalizeExpiredAccountDeletion(u).catch(() => {});
+      }
+    }
+  }, [usersList]);
 
   useEffect(() => subscribeToPhoneRegistries((entries) => setPhoneRegistries(entries)), []);
 
@@ -969,18 +995,39 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
     return { days: result, maxVal };
   };
 
-  const totalUsersCount = usersList.length;
-  const onlineUsersCount = usersList.filter((u) => u.isOnline).length;
-  const bannedUsersCount = usersList.filter((u) => u.isBanned).length;
+  const activeUsersList = usersList.filter((u) => !isUserAccountDeleted(u));
+  const totalUsersCount = activeUsersList.length;
+  const onlineUsersCount = activeUsersList.filter((u) => u.isOnline).length;
+  const bannedUsersCount = activeUsersList.filter((u) => u.isBanned).length;
   const pendingReportsCount = reports.filter((r) => r.status === 'pending').length;
   const pendingRecoveryCount = recoveryRequests.filter((r) => r.status === 'pending').length;
   const totalChatsCount = allChats.length;
 
+  const safeEnterGhostMode = onEnterGhostMode
+    ? (targetUser: UserProfile, targetChatId?: string) => {
+        if (isUserAccountDeleted(targetUser)) {
+          setActionErrorMsg(
+            language === 'bn'
+              ? 'ডিলিট হওয়া অ্যাকাউন্টের ডিএম ইনবক্সে প্রবেশ করা যাবে না।'
+              : 'Cannot enter DM inbox of a permanently deleted account.'
+          );
+          return;
+        }
+        onEnterGhostMode(targetUser, targetChatId);
+      }
+    : undefined;
+
   const filteredUsers = usersList.filter((u) => {
-    if (userFilter === 'active' && u.isBanned) return false;
-    if (userFilter === 'banned' && !u.isBanned) return false;
-    if (userFilter === 'warned' && !u.warningNotice) return false;
-    if (userFilter === 'online' && !u.isOnline) return false;
+    const deleted = isUserAccountDeleted(u);
+    if (userFilter === 'deleted') {
+      if (!deleted) return false;
+    } else {
+      if (deleted) return false;
+      if (userFilter === 'active' && u.isBanned) return false;
+      if (userFilter === 'banned' && !u.isBanned) return false;
+      if (userFilter === 'warned' && !u.warningNotice) return false;
+      if (userFilter === 'online' && !u.isOnline) return false;
+    }
 
     if (!userSearch.trim()) return true;
     const term = userSearch.trim().toLowerCase();
@@ -1286,16 +1333,17 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
                 setUserFilter={setUserFilter}
                 onOpenDossier={(u) => setSelectedDossierUser(u)}
                 onInspectChats={handleInspectUserChats}
-                onEnterGhostMode={onEnterGhostMode}
+                onEnterGhostMode={safeEnterGhostMode}
                 onUnban={handleConfirmUnban}
                 onOpenBan={(u) => {
-                  if (isSuperAdmin(u.email)) return;
+                  if (isSuperAdmin(u.email) || isUserAccountDeleted(u)) return;
                   setBanTarget(u);
                   setBanReason('');
                   setBanDuration('7');
                 }}
                 onClearWarning={handleClearWarning}
                 onOpenWarn={(u) => {
+                  if (isUserAccountDeleted(u)) return;
                   setWarnTarget(u);
                   setWarnText('');
                 }}
@@ -1340,13 +1388,14 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
               mobileChatView={mobileChatView}
               setMobileChatView={setMobileChatView}
               onInspectUserChats={handleInspectUserChats}
-              onEnterGhostMode={onEnterGhostMode}
+              onEnterGhostMode={safeEnterGhostMode}
               onOpenWarn={(u, text) => {
+                if (isUserAccountDeleted(u)) return;
                 setWarnTarget(u);
                 setWarnText(text);
               }}
               onOpenBan={(u, reason) => {
-                if (isSuperAdmin(u.email)) return;
+                if (isSuperAdmin(u.email) || isUserAccountDeleted(u)) return;
                 setBanTarget(u);
                 setBanReason(reason.slice(0, 500));
                 setBanDuration('7');
@@ -1420,12 +1469,13 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
               userPhoneRegistryMap={userPhoneRegistryMap}
               originalUidByPhoneHash={originalUidByPhoneHash}
               onOpenBan={(u, reason) => {
-                if (isSuperAdmin(u.email)) return;
+                if (isSuperAdmin(u.email) || isUserAccountDeleted(u)) return;
                 setBanTarget(u);
                 setBanReason(reason.slice(0, 500));
                 setBanDuration('7');
               }}
               onOpenWarn={(u, text) => {
+                if (isUserAccountDeleted(u)) return;
                 setWarnTarget(u);
                 setWarnText(text.slice(0, 1000));
               }}
@@ -1579,7 +1629,7 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
         onCloseDossier={() => setSelectedDossierUser(null)}
         onConfirmUnban={handleConfirmUnban}
         onInspectUserChats={handleInspectUserChats}
-        onEnterGhostMode={onEnterGhostMode}
+        onEnterGhostMode={safeEnterGhostMode}
         isClearingLock={isClearingLock}
         onClearUserAppLock={handleClearUserAppLock}
         get7DayActivity={get7DayActivity}

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useModalHistory } from '../hooks/useModalHistory';
@@ -22,18 +22,25 @@ import {
   Sun,
   Moon,
   Compass,
-  Languages,
   ExternalLink,
   ArrowLeft,
   RefreshCw,
   Loader2,
   Bell,
-  Phone,
   QrCode,
   Laptop,
-  Clock,
   RotateCcw,
+  ImagePlus,
+  Shuffle,
+  AtSign,
 } from 'lucide-react';
+import { compressAvatarForProfile } from '../utils/imageCompressor';
+import {
+  AVATAR_COLOR_PALETTE,
+  MAX_AVATAR_URL_LENGTH,
+  PRESET_EMOJI_AVATARS,
+  generateInitialAvatarDataUrl,
+} from '../utils/avatarUtils';
 import {
   isDeviceAccountSaved,
   saveDeviceAccount,
@@ -101,7 +108,9 @@ export function ProfileModal({
   const bn = language === 'bn';
   const isUserSuperAdmin = isSuperAdmin(user?.email) && Boolean(firebaseUser?.emailVerified);
 
-  const [activeTab, setActiveTab] = useState<ProfileTabId>(initialTab);
+  const [activeTab, setActiveTab] = useState<ProfileTabId>(
+    initialTab === 'language' ? 'appearance' : initialTab
+  );
 
   // Profile Fields
   const defaultAbout = 'Available | Using Anomah Chat';
@@ -109,6 +118,11 @@ export function ProfileModal({
   const [about, setAbout] = useState(user?.about || defaultAbout);
   const [photoURL, setPhotoURL] = useState(user?.photoURL || '');
   const [avatarLoadError, setAvatarLoadError] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [colorSeedIndex, setColorSeedIndex] = useState(() =>
+    Math.floor(Math.random() * AVATAR_COLOR_PALETTE.length)
+  );
+  const avatarFileInputRef = useRef<HTMLInputElement>(null);
   const [phoneNumber, setPhoneNumber] = useState(user?.phoneNumber || '');
   const [discoverableByPhone, setDiscoverableByPhone] = useState(
     user?.discoverableByPhone === true
@@ -164,7 +178,9 @@ export function ProfileModal({
   };
 
   useEffect(() => {
-    if (initialTab) setActiveTab(initialTab);
+    if (initialTab) {
+      setActiveTab(initialTab === 'language' ? 'appearance' : initialTab);
+    }
   }, [initialTab]);
 
   useEffect(() => {
@@ -228,36 +244,112 @@ export function ProfileModal({
     }
   };
 
-  const avatarSeed = encodeURIComponent(user?.displayName || user?.userId || 'AnomahUser');
-  const presetAvatars = [
-    `https://api.dicebear.com/7.x/avataaars/svg?seed=${avatarSeed}`,
-    `https://api.dicebear.com/7.x/bottts/svg?seed=${avatarSeed}`,
-    `https://api.dicebear.com/7.x/lorelei/svg?seed=${avatarSeed}`,
-    `https://api.dicebear.com/7.x/notionists/svg?seed=${avatarSeed}`,
-    `https://api.dicebear.com/7.x/thumbs/svg?seed=${avatarSeed}`,
-    `https://api.dicebear.com/7.x/adventurer/svg?seed=${avatarSeed}`,
-  ];
+
+  const handleGalleryPhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setErrorMessage(
+        bn
+          ? 'অনুগ্রহ করে একটি বৈধ ছবি ফাইল নির্বাচন করুন।'
+          : 'Please choose a valid image file from your gallery.'
+      );
+      return;
+    }
+
+    setUploadingAvatar(true);
+    setErrorMessage(null);
+    try {
+      const compressed = await compressAvatarForProfile(file);
+      if (!compressed || compressed.length > MAX_AVATAR_URL_LENGTH) {
+        throw new Error(
+          bn
+            ? 'ছবিটি অনেক বড়। অনুগ্রহ করে তুলনামূলক ছোট বা সাধারণ ছবি বেছে নিন।'
+            : 'Image is too large even after optimization. Please select another photo.'
+        );
+      }
+      setAvatarLoadError(false);
+      setPhotoURL(compressed);
+    } catch (err: unknown) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : bn
+          ? 'গ্যালারি থেকে ছবি প্রক্রিয়াকরণ করা যায়নি।'
+          : 'Could not process the selected gallery photo.'
+      );
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
+  const handlePickInitialAvatar = (advanceColor = false) => {
+    const nextIdx = advanceColor
+      ? (colorSeedIndex + 1) % AVATAR_COLOR_PALETTE.length
+      : colorSeedIndex;
+    setColorSeedIndex(nextIdx);
+    const labelName = displayName.trim() || user?.displayName || user?.email || 'A';
+    setAvatarLoadError(false);
+    setPhotoURL(generateInitialAvatarDataUrl(labelName, { colorIndex: nextIdx }));
+  };
+
+  const lastSyncedSnapshotRef = useRef<{
+    userId?: string;
+    displayName: string;
+    about: string;
+    photoURL: string;
+    phoneNumber: string;
+    discoverableByPhone: boolean;
+    username: string;
+  } | null>(null);
 
   useEffect(() => {
-    setDisplayName(user?.displayName || '');
-    setAbout(user?.about || defaultAbout);
-    setPhotoURL(user?.photoURL || '');
-    setPhoneNumber(user?.phoneNumber || '');
-    setDiscoverableByPhone(user?.discoverableByPhone === true);
-    setUsername(user?.username || '');
-    setSavedOnDevice(isDeviceAccountSaved(user?.userId));
-    setAppLockPinInput('');
-    setShowPin(false);
-    setCurrentPassword('');
-    setNewPassword('');
-    setConfirmPassword('');
-    setShowCurrentPassword(false);
-    setShowNewPassword(false);
-    setErrorMessage(null);
-    setSuccessMessage(null);
+    const serverDisplayName = user?.displayName || '';
+    const serverAbout = user?.about || defaultAbout;
+    const serverPhotoURL = user?.photoURL || '';
+    const serverPhoneNumber = user?.phoneNumber || '';
+    const serverDiscoverable = user?.discoverableByPhone === true;
+    const serverUsername = user?.username || '';
+    const prev = lastSyncedSnapshotRef.current;
+
+    if (!prev || prev.userId !== user?.userId) {
+      setDisplayName(serverDisplayName);
+      setAbout(serverAbout);
+      setPhotoURL(serverPhotoURL);
+      setPhoneNumber(serverPhoneNumber);
+      setDiscoverableByPhone(serverDiscoverable);
+      setUsername(serverUsername);
+      setSavedOnDevice(isDeviceAccountSaved(user?.userId));
+      setAppLockPinInput('');
+      setShowPin(false);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setShowCurrentPassword(false);
+      setShowNewPassword(false);
+      setErrorMessage(null);
+      setSuccessMessage(null);
+    } else {
+      if (prev.displayName !== serverDisplayName) setDisplayName(serverDisplayName);
+      if (prev.about !== serverAbout) setAbout(serverAbout);
+      if (prev.photoURL !== serverPhotoURL) setPhotoURL(serverPhotoURL);
+      if (prev.phoneNumber !== serverPhoneNumber) setPhoneNumber(serverPhoneNumber);
+      if (prev.discoverableByPhone !== serverDiscoverable) setDiscoverableByPhone(serverDiscoverable);
+      if (prev.username !== serverUsername) setUsername(serverUsername);
+    }
+
+    lastSyncedSnapshotRef.current = {
+      userId: user?.userId,
+      displayName: serverDisplayName,
+      about: serverAbout,
+      photoURL: serverPhotoURL,
+      phoneNumber: serverPhoneNumber,
+      discoverableByPhone: serverDiscoverable,
+      username: serverUsername,
+    };
   }, [
     user?.userId,
-    user?.hasAppLockPin,
     user?.username,
     user?.displayName,
     user?.about,
@@ -265,6 +357,11 @@ export function ProfileModal({
     user?.phoneNumber,
     user?.discoverableByPhone,
   ]);
+
+  useEffect(() => {
+    setAppLockPinInput('');
+    setShowPin(false);
+  }, [user?.hasAppLockPin]);
 
   useEffect(() => {
     if (activeTab !== 'security') {
@@ -311,10 +408,15 @@ export function ProfileModal({
     };
   }, [phoneNumber, language]);
 
+  const cleanUsernameInput = username.trim().toLowerCase().replace(/^@/, '');
+
   const hasProfileChanges =
     displayName.trim() !== (user?.displayName || '').trim() ||
     about.trim() !== (user?.about || defaultAbout).trim() ||
     photoURL !== (user?.photoURL || '') ||
+    cleanUsernameInput !== (user?.username || '');
+
+  const hasPrivacyChanges =
     phoneNumber.trim() !== (user?.phoneNumber || '').trim() ||
     discoverableByPhone !== (user?.discoverableByPhone === true);
 
@@ -322,8 +424,7 @@ export function ProfileModal({
     setDisplayName(user?.displayName || '');
     setAbout(user?.about || defaultAbout);
     setPhotoURL(user?.photoURL || '');
-    setPhoneNumber(user?.phoneNumber || '');
-    setDiscoverableByPhone(user?.discoverableByPhone === true);
+    setUsername(user?.username || '');
     setErrorMessage(null);
   };
 
@@ -346,6 +447,26 @@ export function ProfileModal({
         }
       }
 
+      await updateProfile(
+        displayName.trim(),
+        about.trim(),
+        photoURL,
+        cleanUsername
+      );
+
+      flashSuccess(t('profileSavedSuccess'), 3000);
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : t('profileUpdateError'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSavePrivacySettings = async () => {
+    setSaving(true);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    try {
       const phoneCheck = validateMobileNumber(phoneNumber, language);
       if (!phoneCheck.valid) {
         throw new Error(
@@ -355,10 +476,10 @@ export function ProfileModal({
       }
 
       await updateProfile(
-        displayName.trim(),
-        about.trim(),
-        photoURL,
-        cleanUsername,
+        user?.displayName || displayName.trim(),
+        user?.about || about.trim(),
+        user?.photoURL || photoURL,
+        undefined,
         phoneCheck.normalized,
         discoverableByPhone
       );
@@ -371,32 +492,17 @@ export function ProfileModal({
     }
   };
 
-  const handleSaveSecurityAndPin = async () => {
+  const handleSavePin = async () => {
+    if (!appLockPinInput.trim()) return;
     setSaving(true);
     setErrorMessage(null);
     setSuccessMessage(null);
     try {
-      const cleanUsername = username.trim().toLowerCase().replace(/^@/, '');
-      if (cleanUsername !== (user?.username || '')) {
-        if (cleanUsername && cleanUsername.length < 3) {
-          throw new Error(t('usernameMinLength'));
-        }
-        await updateProfile(
-          user?.displayName || displayName,
-          user?.about || about,
-          user?.photoURL || photoURL,
-          cleanUsername
-        );
+      if (appLockPinInput.length < 4 || appLockPinInput.length > 6) {
+        throw new Error(t('pinMinLengthError'));
       }
-
-      if (appLockPinInput.trim()) {
-        if (appLockPinInput.length < 4 || appLockPinInput.length > 6) {
-          throw new Error(t('pinMinLengthError'));
-        }
-        await setAppLockPin(appLockPinInput.trim());
-        setAppLockPinInput('');
-      }
-
+      await setAppLockPin(appLockPinInput.trim());
+      setAppLockPinInput('');
       flashSuccess(t('profileSavedSuccess'), 3000);
     } catch (err: unknown) {
       setErrorMessage(err instanceof Error ? err.message : t('profileUpdateError'));
@@ -528,15 +634,22 @@ export function ProfileModal({
       title: bn ? 'অ্যাকাউন্ট' : 'Account',
       items: [
         { id: 'profile', label: t('tabProfile'), icon: User },
-        { id: 'security', label: t('tabSecurity'), icon: Shield },
+        {
+          id: 'security',
+          label: bn ? 'প্রাইভেসি ও নিরাপত্তা' : 'Privacy & Security',
+          icon: Shield,
+        },
         { id: 'devices', label: bn ? 'ডিভাইস ও 2FA' : 'Devices & 2FA', icon: Laptop },
       ],
     },
     {
       title: bn ? 'পছন্দসমূহ' : 'Preferences',
       items: [
-        { id: 'appearance', label: t('tabAppearance'), icon: Palette },
-        { id: 'language', label: t('tabLanguage'), icon: Languages },
+        {
+          id: 'appearance',
+          label: bn ? 'থিম, ভাষা ও অ্যালার্ট' : 'Preferences',
+          icon: Palette,
+        },
       ],
     },
     {
@@ -545,7 +658,7 @@ export function ProfileModal({
         isUserSuperAdmin
           ? {
               id: 'danger',
-              label: bn ? 'রুট সুরক্ষা' : 'Root Security',
+              label: bn ? 'অ্যাকাউন্ট সুরক্ষা' : 'Account Protection',
               icon: Shield,
               adminProtected: true,
             }
@@ -575,7 +688,9 @@ export function ProfileModal({
   const effectiveAvatarSrc =
     !avatarLoadError && photoURL
       ? photoURL
-      : `https://api.dicebear.com/7.x/bottts/svg?seed=${avatarSeed}`;
+      : generateInitialAvatarDataUrl(displayName || user?.displayName || user?.email || 'A', {
+          seed: user?.userId,
+        });
 
   const renderAvatar = (sizeClass: string, ringClass = 'border border-slate-700') => {
     if (avatarLoadError && !photoURL) {
@@ -888,36 +1003,99 @@ export function ProfileModal({
                           )}
                       </div>
 
-                      <div className="p-3.5 bg-slate-950/60 border border-slate-800 rounded-2xl flex flex-wrap items-center gap-3">
-                        {presetAvatars.map((url, i) => {
-                          const isSelected = photoURL === url;
-                          return (
+                      <div className="p-4 bg-slate-950/40 border border-slate-800/80 rounded-2xl space-y-4">
+                        {/* Gallery Upload + Initial Letter Color Picker Row */}
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <input
+                            ref={avatarFileInputRef}
+                            type="file"
+                            accept="image/*"
+                            onChange={handleGalleryPhotoSelect}
+                            className="hidden"
+                          />
+                          <button
+                            type="button"
+                            disabled={uploadingAvatar}
+                            onClick={() => avatarFileInputRef.current?.click()}
+                            className="px-3.5 py-2.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-xs font-semibold inline-flex items-center gap-2 transition cursor-pointer disabled:opacity-60"
+                          >
+                            {uploadingAvatar ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <ImagePlus className="w-4 h-4" />
+                            )}
+                            <span>
+                              {uploadingAvatar
+                                ? bn
+                                  ? 'প্রসেস হচ্ছে...'
+                                  : 'Processing...'
+                                : bn
+                                ? 'গ্যালারি থেকে ছবি দিন'
+                                : 'Upload from Gallery'}
+                            </span>
+                          </button>
+
+                          <div className="inline-flex items-center rounded-xl border border-slate-700/80 bg-slate-900/90 overflow-hidden">
                             <button
-                              key={i}
                               type="button"
-                              onClick={() => setPhotoURL(url)}
-                              className={`relative w-11 h-11 rounded-full cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
-                                isSelected
-                                  ? 'ring-2 ring-emerald-400 ring-offset-2 ring-offset-slate-900 opacity-100'
-                                  : 'opacity-75 hover:opacity-100 border border-slate-800'
-                              }`}
-                              aria-label={`Avatar preset ${i + 1}`}
-                              aria-pressed={isSelected}
+                              onClick={() => handlePickInitialAvatar(false)}
+                              className="px-3 py-2.5 hover:bg-slate-800 text-slate-200 text-xs font-medium inline-flex items-center gap-1.5 transition cursor-pointer"
+                              title={bn ? 'নামের প্রথম অক্ষরের ছবি' : 'Use Initial Letter Avatar'}
                             >
-                              <img
-                                src={url}
-                                alt={`Avatar option ${i + 1}`}
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full rounded-full object-cover bg-slate-800"
-                              />
-                              {isSelected && (
-                                <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow">
-                                  <Check className="w-2.5 h-2.5" />
-                                </span>
-                              )}
+                              <span className="w-4 h-4 rounded-full bg-gradient-to-br from-emerald-500 to-sky-500 text-white text-[10px] font-bold inline-flex items-center justify-center">
+                                {(displayName || user?.displayName || 'A').trim().slice(0, 1).toUpperCase()}
+                              </span>
+                              <span>{bn ? 'নামের অক্ষর' : 'Letter Avatar'}</span>
                             </button>
-                          );
-                        })}
+                            <button
+                              type="button"
+                              onClick={() => handlePickInitialAvatar(true)}
+                              className="px-2.5 py-2.5 border-l border-slate-700/80 hover:bg-slate-800 text-sky-400 text-xs font-medium inline-flex items-center gap-1 transition cursor-pointer"
+                              title={bn ? 'রঙ বদলান' : 'Shuffle Color'}
+                              aria-label={bn ? 'রঙ বদলান' : 'Shuffle Color'}
+                            >
+                              <Shuffle className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Emoji Avatar Presets */}
+                        <div className="space-y-2 pt-2 border-t border-slate-800/60">
+                          <div className="text-[11px] font-medium text-slate-400">
+                            {bn ? 'প্রিসেট ইমোজি অ্যাভাটার' : 'Preset Emoji Avatars'}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            {PRESET_EMOJI_AVATARS.map((item) => {
+                              const isSelected = photoURL === item.url;
+                              return (
+                                <button
+                                  key={item.id}
+                                  type="button"
+                                  onClick={() => setPhotoURL(item.url)}
+                                  className={`relative w-10 h-10 rounded-full cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                                    isSelected
+                                      ? 'ring-2 ring-emerald-400 ring-offset-2 ring-offset-slate-900 opacity-100 scale-105'
+                                      : 'opacity-85 hover:opacity-100 border border-slate-800'
+                                  }`}
+                                  aria-label={`Emoji avatar ${item.label}`}
+                                  aria-pressed={isSelected}
+                                  title={item.label}
+                                >
+                                  <img
+                                    src={item.url}
+                                    alt={item.label}
+                                    className="w-full h-full rounded-full object-cover bg-slate-800"
+                                  />
+                                  {isSelected && (
+                                    <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow">
+                                      <Check className="w-2.5 h-2.5" />
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
                       </div>
                     </div>
 
@@ -927,16 +1105,16 @@ export function ProfileModal({
                         {bn ? 'প্রাথমিক পরিচয়' : 'Public Identity'}
                       </div>
 
-                      <div className="p-4 sm:p-5 bg-slate-950/60 border border-slate-800 rounded-2xl grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="p-4 sm:p-5 bg-slate-950/40 border border-slate-800/80 rounded-2xl grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div className="space-y-1.5">
-                          <label className="block text-xs font-medium text-slate-300">
+                          <label className="block text-[13px] font-medium text-slate-300">
                             {t('displayNameLabel')}
                           </label>
                           <input
                             type="text"
                             value={displayName}
                             onChange={(e) => setDisplayName(e.target.value)}
-                            className="w-full min-h-[38px] px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 transition"
+                            className="w-full min-h-[42px] px-3.5 py-2 bg-slate-900 border border-slate-700 rounded-xl text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 transition"
                             placeholder={t('displayNamePlaceholder')}
                             required
                           />
@@ -944,7 +1122,7 @@ export function ProfileModal({
 
                         <div className="space-y-1.5">
                           <div className="flex items-center justify-between gap-2">
-                            <label className="block text-xs font-medium text-slate-300">
+                            <label className="block text-[13px] font-medium text-slate-300">
                               {t('aboutLabel')}
                             </label>
                             <span className="text-[11px] font-mono tabular-nums text-slate-400">
@@ -955,163 +1133,51 @@ export function ProfileModal({
                             type="text"
                             value={about}
                             onChange={(e) => setAbout(e.target.value)}
-                            className="w-full min-h-[38px] px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 transition"
+                            className="w-full min-h-[42px] px-3.5 py-2 bg-slate-900 border border-slate-700 rounded-xl text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 transition"
                             placeholder={t('aboutPlaceholder')}
                             maxLength={150}
                           />
                         </div>
-                      </div>
-                    </div>
 
-                    {/* Section 2: Mobile Number, Privacy & Quick Share */}
-                    <div className="space-y-2.5">
-                      <div className="text-xs font-semibold text-slate-400 px-0.5">
-                        {bn ? 'ব্যক্তিগত নম্বর ও প্রাইভেসি' : 'Private Contact & Discovery'}
-                      </div>
-
-                      <div className="bg-slate-950/60 border border-slate-800 rounded-2xl divide-y divide-slate-800/80 overflow-hidden">
-                        {/* Mobile Number Row */}
-                        <div className="p-4 sm:p-5 space-y-2.5">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <label className="block text-xs font-semibold text-white">
-                              {bn
-                                ? 'মোবাইল নম্বর (ব্যক্তিগত — পরিচয় ও সাপোর্ট)'
-                                : 'Mobile Number (Private — Identity & Support)'}
-                            </label>
-                            {phoneSlotStatus && (
-                              <span
-                                className={`text-[11px] font-mono tabular-nums font-medium ${
-                                  phoneSlotStatus.isBlocked &&
-                                  !phoneSlotStatus.containsUid(user?.userId)
-                                    ? 'text-rose-400'
-                                    : phoneSlotStatus.usedSlots >= phoneSlotStatus.maxLimit &&
-                                      !phoneSlotStatus.containsUid(user?.userId)
-                                    ? 'text-amber-400'
-                                    : 'text-emerald-400'
-                                }`}
-                              >
-                                {phoneSlotStatus.isBlocked &&
-                                !phoneSlotStatus.containsUid(user?.userId)
-                                  ? bn
-                                    ? 'নম্বর ব্লকড'
-                                    : 'Blocked'
-                                  : bn
-                                  ? `স্লট: ${phoneSlotStatus.usedSlots}/${phoneSlotStatus.maxLimit}`
-                                  : `Slots: ${phoneSlotStatus.usedSlots}/${phoneSlotStatus.maxLimit}`}
-                              </span>
-                            )}
-                          </div>
-
+                        <div className="space-y-1.5 sm:col-span-2 pt-2 border-t border-slate-800/60">
+                          <label className="block text-[13px] font-medium text-slate-300">
+                            {t('uniqueUsernameLabel')}
+                          </label>
                           <div className="relative">
-                            <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                            <AtSign className="w-3.5 h-3.5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                             <input
-                              type="tel"
-                              value={phoneNumber}
-                              onChange={(e) => setPhoneNumber(e.target.value)}
-                              className="w-full min-h-[38px] pl-9 pr-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 font-mono transition"
-                              placeholder="+880 1XXX-XXXXXX"
-                              maxLength={50}
-                              required
+                              type="text"
+                              value={username}
+                              onChange={(e) => setUsername(e.target.value)}
+                              placeholder={t('usernamePlaceholder')}
+                              className="w-full min-h-[42px] pl-10 pr-3.5 py-2 bg-slate-900 border border-slate-700 rounded-xl text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 transition"
                             />
                           </div>
-
-                          <p className="text-[11px] text-slate-400 leading-relaxed">
-                            {bn
-                              ? 'আপনার নম্বর কখনোই প্রোফাইলে প্রদর্শিত হয় না; প্রতি নম্বরে সর্বোচ্চ ৩টি অ্যাকাউন্ট অনুমোদিত।'
-                              : 'Never displayed publicly; maximum 3 accounts allowed per mobile number.'}
-                          </p>
-
-                          {user?.initialPhoneNumber &&
-                            user.initialPhoneNumber !== user.phoneNumber && (
-                              <div className="text-[11px] text-slate-400 flex items-center justify-between pt-1">
-                                <span>
-                                  {bn ? 'প্রথম রেজিস্ট্রিকৃত নম্বর:' : 'First Registered Number:'}
-                                </span>
-                                <span className="font-mono text-amber-300">
-                                  {user.initialPhoneNumber}
-                                </span>
-                              </div>
+                          <div className="text-[11px] min-h-[16px]">
+                            {usernameStatus === 'checking' && (
+                              <span className="text-slate-400">{t('checkingUsername')}</span>
                             )}
-
-                          {cooldownInfo && (
-                            <div className="px-3 py-2 bg-amber-950/25 border border-amber-500/30 rounded-xl text-[11px] text-amber-200 flex items-center gap-2">
-                              <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                              <span>
+                            {usernameStatus === 'available' && (
+                              <span className="text-emerald-400">{t('usernameAvailable')}</span>
+                            )}
+                            {usernameStatus === 'taken' && (
+                              <span className="text-rose-400">{t('usernameTaken')}</span>
+                            )}
+                            {usernameStatus === 'idle' && (
+                              <span className="text-slate-400">
                                 {bn
-                                  ? `নম্বর পরিবর্তনের ৩০-দিনের নিরাপত্তা কুলডাউন সক্রিয় (${cooldownInfo} দিন বাকি)।`
-                                  : `30-day number change cooldown active (${cooldownInfo} day(s) left).`}
+                                  ? 'বন্ধুরা @username দিয়ে আপনাকে সরাসরি খুঁজে পাবে।'
+                                  : 'Friends can find you directly via @username.'}
                               </span>
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Exact-Number Discovery Toggle */}
-                        <div className="p-4 sm:px-5 flex items-center justify-between gap-4">
-                          <div className="min-w-0">
-                            <div className="text-xs font-semibold text-white">
-                              {bn
-                                ? 'সঠিক মোবাইল নম্বর দিয়ে বন্ধুদের খুঁজতে দিন'
-                                : 'Allow friends to find me by exact mobile number'}
-                            </div>
-                            <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
-                              {bn
-                                ? 'কেবল যার কাছে আপনার পুরো নম্বর আছে সেই সার্চ করতে পারবে (গোপন হ্যাশ হিসেবে থাকে)।'
-                                : 'Stored as a one-way cryptographic hash — strangers cannot see your number.'}
-                            </p>
+                            )}
                           </div>
-                          <button
-                            type="button"
-                            role="switch"
-                            aria-checked={discoverableByPhone}
-                            onClick={() => setDiscoverableByPhone((prev) => !prev)}
-                            className={`w-11 h-6 rounded-full transition relative shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50 ${
-                              discoverableByPhone ? 'bg-emerald-500' : 'bg-slate-700'
-                            }`}
-                          >
-                            <span
-                              className={`block w-4 h-4 bg-white rounded-full shadow transition-transform ${
-                                discoverableByPhone ? 'translate-x-6' : 'translate-x-1'
-                              }`}
-                            />
-                          </button>
                         </div>
-
-                        {/* Personal Chat Link & QR Row */}
-                        {onOpenShareQR && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onClose();
-                              onOpenShareQR();
-                            }}
-                            className="w-full p-4 sm:px-5 hover:bg-slate-800/40 text-xs font-semibold text-emerald-400 flex items-center justify-between gap-3 transition cursor-pointer text-left"
-                          >
-                            <span className="flex items-center gap-3 min-w-0">
-                              <span className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center text-emerald-400 shrink-0">
-                                <QrCode className="w-4 h-4" />
-                              </span>
-                              <span className="min-w-0">
-                                <span className="block truncate">
-                                  {bn
-                                    ? 'আমার পার্সোনাল চ্যাট লিংক ও QR কোড দেখুন'
-                                    : 'View My Personal Chat Link & QR Code'}
-                                </span>
-                                <span className="block text-[11px] font-normal text-slate-400 mt-0.5">
-                                  {bn
-                                    ? 'বন্ধুদের সাথে সরাসরি লিংক বা QR শেয়ার করুন'
-                                    : 'Share your direct encrypted invite link or QR'}
-                                </span>
-                              </span>
-                            </span>
-                            <ExternalLink className="w-3.5 h-3.5 opacity-80 shrink-0" />
-                          </button>
-                        )}
                       </div>
                     </div>
                   </form>
                 )}
 
-                {/* TAB 2: Security & PIN */}
+                {/* TAB 2: Privacy & Security */}
                 {activeTab === 'security' && (
                   <ProfileSecuritySection
                     language={language}
@@ -1120,9 +1186,14 @@ export function ProfileModal({
                     firebaseUser={firebaseUser}
                     hasPasswordProvider={hasPasswordProvider}
                     saving={saving}
-                    username={username}
-                    setUsername={setUsername}
-                    usernameStatus={usernameStatus}
+                    phoneNumber={phoneNumber}
+                    setPhoneNumber={setPhoneNumber}
+                    discoverableByPhone={discoverableByPhone}
+                    setDiscoverableByPhone={setDiscoverableByPhone}
+                    phoneSlotStatus={phoneSlotStatus}
+                    cooldownInfo={cooldownInfo}
+                    hasPrivacyChanges={hasPrivacyChanges}
+                    onSavePrivacySettings={handleSavePrivacySettings}
                     appLockPinInput={appLockPinInput}
                     setAppLockPinInput={setAppLockPinInput}
                     showPin={showPin}
@@ -1135,8 +1206,8 @@ export function ProfileModal({
                         setSavedOnDevice(false);
                         flashSuccess(
                           bn
-                            ? 'এই ডিভাইস থেকে শর্টকাট কার্ড সরানো হয়েছে।'
-                            : 'Account shortcut card removed from this device.',
+                            ? 'এই ডিভাইস থেকে শর্টকাট সরানো হয়েছে।'
+                            : 'Saved account card removed from this device.',
                           3000
                         );
                       } else if (user.email) {
@@ -1150,8 +1221,8 @@ export function ProfileModal({
                         setSavedOnDevice(true);
                         flashSuccess(
                           bn
-                            ? 'এই ডিভাইসে অ্যাকাউন্ট শর্টকাট কার্ড সংরক্ষণ করা হয়েছে।'
-                            : 'Account shortcut card saved on this device.',
+                            ? 'এই ডিভাইসে অ্যাকাউন্ট মনে রাখা হয়েছে।'
+                            : 'Account remembered on this device.',
                           3000
                         );
                       }
@@ -1166,7 +1237,7 @@ export function ProfileModal({
                     setShowCurrentPassword={setShowCurrentPassword}
                     showNewPassword={showNewPassword}
                     setShowNewPassword={setShowNewPassword}
-                    onSaveSecurityAndPin={handleSaveSecurityAndPin}
+                    onSavePin={handleSavePin}
                     onLockAppNow={() => {
                       onClose();
                       lockAppNow();
@@ -1255,10 +1326,12 @@ export function ProfileModal({
                   <div className="space-y-6">
                     <div className="pb-4 border-b border-slate-800">
                       <h4 className="text-base font-bold text-white tracking-tight">
-                        {t('appearanceTitle')}
+                        {bn ? 'থিম, ভাষা ও নোটিফিকেশন' : 'Preferences & Alerts'}
                       </h4>
                       <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-                        {t('appearanceSubtitle')}
+                        {bn
+                          ? 'অ্যাপের থিম, ইন্টারফেস ভাষা, নোটিফিকেশন ও আপডেট নিয়ন্ত্রণ করুন।'
+                          : 'Customize theme mode, interface language, notifications, and app updates.'}
                       </p>
                     </div>
 
@@ -1444,23 +1517,79 @@ export function ProfileModal({
                       </div>
                     )}
 
-                    {/* Mobile App & Updates Access (mirrors Desktop Sidebar Footer cleanly) */}
-                    <div className="sm:hidden space-y-2.5">
+                    {/* Language Selector inside Preferences */}
+                    <div className="space-y-2.5">
+                      <div className="text-xs font-semibold text-slate-400 px-0.5">
+                        {bn ? 'ইন্টারফেসের ভাষা' : 'Interface Language'}
+                      </div>
+
+                      <div className="bg-slate-950/40 border border-slate-800/80 rounded-2xl divide-y divide-slate-800/70 overflow-hidden">
+                        {[
+                          {
+                            id: 'en' as const,
+                            glyph: 'Aa',
+                            nameKey: 'langEnglishName',
+                            descKey: 'langEnglishDesc',
+                          },
+                          {
+                            id: 'bn' as const,
+                            glyph: 'অআ',
+                            nameKey: 'langBengaliName',
+                            descKey: 'langBengaliDesc',
+                          },
+                        ].map((item) => {
+                          const isSelected = language === item.id;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => setLanguage(item.id)}
+                              className={`w-full p-4 sm:px-5 text-left transition cursor-pointer flex items-center justify-between gap-3 ${
+                                isSelected ? 'bg-emerald-500/10' : 'hover:bg-slate-800/40'
+                              }`}
+                            >
+                              <div className="flex items-center gap-3.5 min-w-0">
+                                <span className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center text-xs font-bold text-emerald-400 shrink-0">
+                                  {item.glyph}
+                                </span>
+                                <div className="min-w-0">
+                                  <div className="text-[13px] font-semibold text-white">
+                                    {t(item.nameKey as Parameters<typeof t>[0])}
+                                  </div>
+                                  <div className="text-[11px] text-slate-400 mt-0.5">
+                                    {t(item.descKey as Parameters<typeof t>[0])}
+                                  </div>
+                                </div>
+                              </div>
+                              {isSelected && (
+                                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-400 shrink-0 whitespace-nowrap">
+                                  <Check className="w-4 h-4" />
+                                  <span>{t('currentLanguageBadge')}</span>
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* App & Updates Section (Consistent across Desktop & Mobile) */}
+                    <div className="space-y-2.5">
                       <div className="text-xs font-semibold text-slate-400 px-0.5">
                         {bn ? 'অ্যাপ ও আপডেট' : 'App & Updates'}
                       </div>
-                      <div className="p-4 bg-slate-950/60 border border-slate-800 rounded-2xl space-y-3">
+                      <div className="p-4 bg-slate-950/40 border border-slate-800/80 rounded-2xl space-y-3">
                         <PWAInstallButton variant="sidebar" />
+                        <div className="flex items-center justify-between text-[13px]">
+                          <span className="text-slate-400">
+                            {bn ? 'অ্যাপ সংস্করণ' : 'App Version'}
+                          </span>
+                          <span className="font-mono tabular-nums text-white text-xs">
+                            v{APP_VERSION.versionName}
+                          </span>
+                        </div>
                         {isNativeApkApp() && (
-                          <div className="space-y-2">
-                            <div className="flex items-center justify-between text-xs">
-                              <span className="text-slate-400">
-                                {bn ? 'অ্যাপ সংস্করণ' : 'App Version'}
-                              </span>
-                              <span className="font-mono tabular-nums text-white">
-                                v{APP_VERSION.versionName}
-                              </span>
-                            </div>
+                          <div className="space-y-2 pt-2 border-t border-slate-800/60">
                             <button
                               type="button"
                               onClick={handleCheckForUpdates}
@@ -1494,98 +1623,29 @@ export function ProfileModal({
                   </div>
                 )}
 
-                {/* TAB 5: Language */}
-                {activeTab === 'language' && (
-                  <div className="space-y-6">
-                    <div className="pb-4 border-b border-slate-800">
-                      <h4 className="text-base font-bold text-white tracking-tight">
-                        {t('languageSettingsTitle')}
-                      </h4>
-                      <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-                        {t('languageSettingsSubtitle')}
-                      </p>
-                    </div>
-
-                    <div className="space-y-2.5">
-                      <div className="text-xs font-semibold text-slate-400 px-0.5">
-                        {bn ? 'ইন্টারফেসের ভাষা' : 'Interface Language'}
-                      </div>
-
-                      <div className="bg-slate-950/60 border border-slate-800 rounded-2xl divide-y divide-slate-800/80 overflow-hidden">
-                        {[
-                          {
-                            id: 'en' as const,
-                            glyph: 'Aa',
-                            nameKey: 'langEnglishName',
-                            descKey: 'langEnglishDesc',
-                          },
-                          {
-                            id: 'bn' as const,
-                            glyph: 'অআ',
-                            nameKey: 'langBengaliName',
-                            descKey: 'langBengaliDesc',
-                          },
-                        ].map((item) => {
-                          const isSelected = language === item.id;
-                          return (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onClick={() => setLanguage(item.id)}
-                              className={`w-full p-4 sm:px-5 text-left transition cursor-pointer flex items-center justify-between gap-3 ${
-                                isSelected ? 'bg-emerald-500/10' : 'hover:bg-slate-800/40'
-                              }`}
-                            >
-                              <div className="flex items-center gap-3.5 min-w-0">
-                                <span className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center text-xs font-bold text-emerald-400 shrink-0">
-                                  {item.glyph}
-                                </span>
-                                <div className="min-w-0">
-                                  <div className="text-xs font-semibold text-white">
-                                    {t(item.nameKey as Parameters<typeof t>[0])}
-                                  </div>
-                                  <div className="text-[11px] text-slate-400 mt-0.5">
-                                    {t(item.descKey as Parameters<typeof t>[0])}
-                                  </div>
-                                </div>
-                              </div>
-                              {isSelected && (
-                                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-400 shrink-0 whitespace-nowrap">
-                                  <Check className="w-4 h-4" />
-                                  <span>{t('currentLanguageBadge')}</span>
-                                </span>
-                              )}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
                 {/* TAB 6: Account Safety / Danger Zone */}
                 {activeTab === 'danger' &&
                   (isUserSuperAdmin ? (
                     <div className="space-y-6">
                       <div className="pb-4 border-b border-slate-800">
                         <h4 className="text-base font-bold text-white tracking-tight">
-                          {bn ? 'সুপার অ্যাডমিন রুট সুরক্ষা' : 'Super Admin Root Protection'}
+                          {bn ? 'অ্যাকাউন্ট সুরক্ষা' : 'Account Protection'}
                         </h4>
                         <p className="text-xs text-slate-400 mt-1 font-mono">{SUPER_ADMIN_EMAIL}</p>
                       </div>
 
-                      <div className="p-4 sm:p-5 bg-slate-950/60 border border-slate-800 rounded-2xl space-y-3 text-xs text-slate-300 leading-relaxed">
+                      <div className="p-4 sm:p-5 bg-slate-950/40 border border-slate-800/80 rounded-2xl space-y-3 text-[13px] text-slate-300 leading-relaxed">
                         <p>
                           {bn
-                            ? 'এই অ্যাকাউন্টটি (chinisdramaorg@gmail.com) সিস্টেমের মূল অ্যাডমিনিস্ট্রেটর অ্যাকাউন্ট। প্ল্যাটফর্মের নিরাপত্তা ও পরিচালন ব্যবস্থা অক্ষুণ্ণ রাখতে এই অ্যাকাউন্ট ডিলিট করার অপশন স্থায়ীভাবে নিষ্ক্রিয় রাখা হয়েছে।'
-                            : 'This account is the Master Super Admin Root Account. To protect platform continuity and security governance, account deletion is permanently locked.'}
+                            ? 'এই অ্যাকাউন্টটি প্ল্যাটফর্মের মূল প্রশাসনিক অ্যাকাউন্ট। নিরাপত্তা ও পরিচালনার ধারাবাহিকতা বজায় রাখতে এই অ্যাকাউন্টটি ডিলিট করার অপশন স্থায়ীভাবে বন্ধ রাখা হয়েছে।'
+                            : 'This is the primary administrator account. To safeguard platform continuity, account deletion is permanently disabled.'}
                         </p>
-                        <div className="flex items-center gap-2 text-emerald-400 font-semibold text-xs pt-2 border-t border-slate-800/80">
+                        <div className="flex items-center gap-2 text-emerald-400 font-semibold text-xs pt-2 border-t border-slate-800/70">
                           <Check className="w-4 h-4 shrink-0" />
                           <span>
                             {bn
                               ? 'ভুলবশত ক্লিক করলেও কোনো প্রকার ডিলিট হওয়ার সুযোগ নেই।'
-                              : 'Permanent deletion lockout active.'}
+                              : 'Protected against accidental deletion.'}
                           </span>
                         </div>
                       </div>

@@ -2,6 +2,7 @@ import type React from 'react';
 import { CheckCheck, Pause, Play, Phone, Video, PhoneIncoming, PhoneOutgoing, PhoneMissed } from 'lucide-react';
 import type { ChatMessage, ChatRoom, DirectoryUser, UserProfile } from '../../types/chat';
 import { isSafeAudioMediaUrl, isSafeImageMediaUrl } from '../../utils/mediaUrl';
+import { DEFAULT_DELETED_AVATAR, generateInitialAvatarDataUrl } from '../../utils/avatarUtils';
 
 interface MessageBubbleProps {
   msg: ChatMessage;
@@ -100,25 +101,26 @@ export function MessageBubble({
           uid,
           {
             displayName: t('deletedAccountName'),
-            photoURL: 'https://api.dicebear.com/7.x/bottts/svg?seed=deleted_user',
+            photoURL: DEFAULT_DELETED_AVATAR,
             seenAt: saved?.seenAt,
           },
         ];
       }
       const liveMatch = partnerUser && partnerUser.userId === uid ? partnerUser : null;
+      const resolvedMemberName =
+        liveMatch?.displayName ||
+        participantInfo?.displayName ||
+        saved?.displayName ||
+        (language === 'bn' ? 'ব্যবহারকারী' : 'User');
       return [
         uid,
         {
-          displayName:
-            liveMatch?.displayName ||
-            participantInfo?.displayName ||
-            saved?.displayName ||
-            (language === 'bn' ? 'ব্যবহারকারী' : 'User'),
+          displayName: resolvedMemberName,
           photoURL:
             liveMatch?.photoURL ||
             participantInfo?.photoURL ||
             saved?.photoURL ||
-            `https://api.dicebear.com/7.x/bottts/svg?seed=${uid}`,
+            generateInitialAvatarDataUrl(resolvedMemberName, { seed: uid }),
           seenAt: saved?.seenAt,
         },
       ];
@@ -150,8 +152,8 @@ export function MessageBubble({
   return (
     <div className="w-full">
       {isNewDay && (
-        <div className="flex items-center justify-center my-3">
-          <span className="px-3 py-1 rounded-full text-[10px] font-semibold bg-slate-900/90 text-slate-400 border border-slate-800 shadow-sm select-none">
+        <div className="flex items-center justify-center my-4">
+          <span className="px-3.5 py-1 rounded-full text-[11px] font-semibold bg-slate-900/85 backdrop-blur-xs text-slate-300 border border-slate-800/80 shadow-xs select-none">
             {(() => {
               const d = new Date(msg.createdAt);
               const today = new Date();
@@ -175,22 +177,25 @@ export function MessageBubble({
       <div
         id={`msg-${msg.id}`}
         className={`flex flex-col ${bubbleIsRight ? 'items-end' : 'items-start'} group relative ${
-          isSameSenderAsPrev ? 'mt-1' : 'mt-3.5'
+          isSameSenderAsPrev ? 'mt-1' : 'mt-3'
         }`}
       >
-        {!isMine && chat.type === 'group' && (
+        {!isMine && chat.type === 'group' && !isSameSenderAsPrev && (
           <div className="flex items-center gap-1.5 mb-1 ml-1">
             <img
-              src={msg.senderPhoto || `https://api.dicebear.com/7.x/bottts/svg?seed=${msg.senderId}`}
+              src={
+                msg.senderPhoto ||
+                generateInitialAvatarDataUrl(msg.senderName, { seed: msg.senderId })
+              }
               alt={msg.senderName}
               className="w-4 h-4 rounded-full object-cover bg-slate-800"
             />
-            <span className={`text-[11px] font-bold ${getSenderColor(msg.senderId)}`}>
+            <span className={`text-xs font-bold ${getSenderColor(msg.senderId)}`}>
               {msg.senderName}
             </span>
             {Boolean(chat.participantDetails?.[msg.senderId]?.isBanned) && (
-              <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[9px] font-bold">
-                {language === 'bn' ? 'স্থগিত' : 'Suspended'}
+              <span className="text-[10px] text-amber-400 font-medium">
+                · {language === 'bn' ? 'স্থগিত' : 'Suspended'}
               </span>
             )}
           </div>
@@ -202,11 +207,11 @@ export function MessageBubble({
           onTouchEnd={onTouchEnd}
           onTouchMove={onTouchEnd}
           onContextMenu={(e) => onContextMenu(e, msg)}
-          className={`max-w-[85%] sm:max-w-md px-3.5 py-2 transition-all cursor-pointer shadow-sm relative select-text ${
+          className={`max-w-[85%] sm:max-w-md px-3.5 py-2.5 transition-all cursor-pointer shadow-xs relative select-text ${
             bubbleIsRight
               ? isCallMessage
-                ? 'bg-slate-800/95 text-slate-100 rounded-2xl rounded-tr-sm border border-emerald-500/30 shadow-emerald-950/20'
-                : 'bg-emerald-600 text-white rounded-2xl rounded-tr-sm shadow-emerald-950/20'
+                ? 'bg-slate-800/95 text-slate-100 rounded-2xl rounded-tr-sm border border-emerald-500/30'
+                : 'bg-emerald-600 text-white rounded-2xl rounded-tr-sm'
               : 'bg-slate-800/90 text-slate-100 rounded-2xl rounded-tl-sm border border-slate-700/50'
           }`}
         >
@@ -217,16 +222,16 @@ export function MessageBubble({
                 const elem = document.getElementById(`msg-${msg.replyToId}`);
                 elem?.scrollIntoView({ behavior: 'smooth', block: 'center' });
               }}
-              className={`mb-2 p-2 rounded-r-lg text-xs border-l-2 transition cursor-pointer ${
+              className={`mb-2 px-2.5 py-1.5 rounded-xl text-xs transition cursor-pointer ${
                 isMine
-                  ? 'bg-emerald-800/40 border-emerald-300 text-emerald-100'
-                  : 'bg-slate-900/60 border-emerald-500 text-slate-200'
+                  ? 'bg-black/15 text-emerald-50'
+                  : 'bg-slate-900/60 text-slate-200'
               }`}
             >
-              <span className="font-bold text-[10px] block opacity-90">
+              <span className="font-semibold text-[11px] block opacity-95">
                 {msg.replyToSender}
               </span>
-              <span className="truncate block opacity-80 text-[11px]">{msg.replyToText}</span>
+              <span className="truncate block opacity-80 text-[11.5px]">{msg.replyToText}</span>
             </div>
           )}
 
@@ -435,17 +440,17 @@ export function MessageBubble({
                 </div>
               </div>
             ) : (
-              <p className="whitespace-pre-wrap break-words leading-relaxed text-xs sm:text-sm select-text">
+              <p className="whitespace-pre-wrap break-words leading-relaxed text-[13.5px] sm:text-[14px] select-text">
                 {msg.text}
               </p>
             ))}
 
           <div
-            className={`flex items-center justify-end gap-1 mt-1 text-[10px] ${
+            className={`flex items-center justify-end gap-1 mt-1 text-[10.5px] tabular-nums ${
               bubbleIsRight && !isCallMessage ? 'text-emerald-100/75' : 'text-slate-400'
             }`}
           >
-            {msg.isEdited && <span className="italic text-[9px] mr-0.5">{t('editedTag')}</span>}
+            {msg.isEdited && <span className="italic text-[10px] mr-0.5">{t('editedTag')}</span>}
             <span>
               {new Date(msg.createdAt).toLocaleTimeString([], {
                 hour: '2-digit',
@@ -501,7 +506,10 @@ export function MessageBubble({
               {seenList.slice(0, 4).map(([uid, details]) => (
                 <img
                   key={uid}
-                  src={details.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${uid}`}
+                  src={
+                    details.photoURL ||
+                    generateInitialAvatarDataUrl(details.displayName, { seed: uid })
+                  }
                   alt={details.displayName}
                   title={`Seen by ${details.displayName}`}
                   className="w-4 h-4 rounded-full object-cover border border-slate-900 shadow group-hover/seen:scale-110 transition-transform"
@@ -514,7 +522,7 @@ export function MessageBubble({
               </span>
             )}
             {chat.type === 'group' && (
-              <span className="text-[10px] text-sky-300 font-mono font-semibold bg-sky-950/40 border border-sky-500/30 px-1.5 py-0.2 rounded-full">
+              <span className="text-[11px] text-sky-400 font-mono tabular-nums font-medium">
                 {seenList.length}/{Math.max(1, chat.participantIds.length - 1)}
               </span>
             )}

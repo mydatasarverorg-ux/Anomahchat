@@ -7,6 +7,7 @@ import {
   onSnapshot,
   setDoc,
   updateDoc,
+  writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
 import { auth, db } from '../firebase/config';
@@ -763,13 +764,23 @@ export async function registerOrSyncDeviceSession(
       isPrimaryTrusted,
       adminAlertPending,
       limitBlocked: isLimitBlocked,
-      ...(existing?.approvedByDeviceId ? { approvedByDeviceId: existing.approvedByDeviceId } : {}),
-      ...(existing?.rejectedByDeviceId ? { rejectedByDeviceId: existing.rejectedByDeviceId } : {}),
-      ...(existing?.rejectionNote ? { rejectionNote: existing.rejectionNote } : {}),
+      ...(nextStatus !== 'pending_approval' && existing?.approvedByDeviceId
+        ? { approvedByDeviceId: existing.approvedByDeviceId }
+        : {}),
+      ...(nextStatus !== 'pending_approval' && existing?.rejectedByDeviceId
+        ? { rejectedByDeviceId: existing.rejectedByDeviceId }
+        : {}),
+      ...(nextStatus !== 'pending_approval' && existing?.rejectionNote
+        ? { rejectionNote: existing.rejectionNote }
+        : {}),
       approvalChallenge,
       approvalChallengeExpiresAtMs,
-      ...(existing?.approvalMethod ? { approvalMethod: existing.approvalMethod } : {}),
-      ...(existing?.qrApprovedAt ? { qrApprovedAt: existing.qrApprovedAt } : {}),
+      ...(nextStatus !== 'pending_approval' && existing?.approvalMethod
+        ? { approvalMethod: existing.approvalMethod }
+        : {}),
+      ...(nextStatus !== 'pending_approval' && existing?.qrApprovedAt
+        ? { qrApprovedAt: existing.qrApprovedAt }
+        : {}),
       createdAt: existing?.createdAt || nowIso,
       loginAt: existing?.status === 'logged_out' || !existing ? nowIso : existing.loginAt || nowIso,
       lastActiveAt: nowIso,
@@ -860,7 +871,10 @@ export async function approveDeviceSession(
         new Date(b.lastActiveAt || b.createdAt).getTime()
     );
 
-  // If category quota is full, log out oldest active sessions (preferring non-approver first)
+  const nowIso = new Date().toISOString();
+  const batch = writeBatch(db);
+
+  // If category quota is full, log out oldest active sessions atomically in the same batch (preferring non-approver first)
   let excess = activeInCat.length - (categoryLimit - 1);
   if (excess > 0) {
     const candidates = [
@@ -869,18 +883,17 @@ export async function approveDeviceSession(
     ];
     for (const oldSess of candidates) {
       if (excess <= 0) break;
-      await updateDoc(doc(db, 'users', userId, 'sessions', oldSess.deviceId), {
+      batch.update(doc(db, 'users', userId, 'sessions', oldSess.deviceId), {
         status: 'logged_out',
         isPrimaryTrusted: false,
         adminAlertPending: false,
-        lastActiveAt: new Date().toISOString(),
+        lastActiveAt: nowIso,
       });
       excess -= 1;
     }
   }
 
-  const nowIso = new Date().toISOString();
-  await updateDoc(doc(db, 'users', userId, 'sessions', targetDeviceId), {
+  batch.update(doc(db, 'users', userId, 'sessions', targetDeviceId), {
     status: 'active',
     isPrimaryTrusted: true,
     adminAlertPending: false,
@@ -894,6 +907,8 @@ export async function approveDeviceSession(
     qrApprovedAt: approvalMethod === 'qr_scan' ? nowIso : null,
     lastActiveAt: nowIso,
   });
+
+  await batch.commit();
 }
 
 export async function issuePendingDeviceQrChallenge(

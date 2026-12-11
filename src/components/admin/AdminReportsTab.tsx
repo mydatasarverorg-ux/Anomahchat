@@ -170,7 +170,7 @@ export function AdminReportsTab({
               >
                 <span>{label}</span>
                 <span
-                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
                     reportFilter === tag
                       ? 'bg-white/20 text-white'
                       : tag === 'pending' && count > 0

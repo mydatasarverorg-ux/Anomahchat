@@ -3,8 +3,9 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
-import { deleteChatRoom, formatLastSeenStatus } from '../services/chatService';
+import { formatLastSeenStatus } from '../services/chatService';
 import { isSuperAdmin } from '../services/adminService';
+import { DEFAULT_DELETED_AVATAR, generateInitialAvatarDataUrl } from '../utils/avatarUtils';
 import type { ChatRoom, DirectoryUser, UserProfile } from '../types/chat';
 import {
   MessageSquarePlus,
@@ -15,16 +16,12 @@ import {
   Users,
   CheckCheck,
   MessageCircle,
-  Trash2,
-  AlertTriangle,
-  Languages,
   Shield,
   MoreVertical,
   X,
   ArrowLeft,
   UserCheck,
   ScanLine,
-  Smartphone,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -33,7 +30,6 @@ interface SidebarProps {
   onSelectChat: (chatId: string) => void;
   onOpenNewChat: () => void;
   onOpenProfile: () => void;
-  onOpenDevices?: () => void;
   onOpenShare: () => void;
   onOpenRequests?: () => void;
   onOpenQrScanner?: () => void;
@@ -49,7 +45,6 @@ export function Sidebar({
   onSelectChat,
   onOpenNewChat,
   onOpenProfile,
-  onOpenDevices,
   onOpenShare,
   onOpenRequests,
   onOpenQrScanner,
@@ -59,16 +54,12 @@ export function Sidebar({
   onExitGhostMode,
 }: SidebarProps) {
   const { user, firebaseUser, signOutUser, userSessions } = useAuth();
-  const activeDevicesCount = userSessions.filter((s) => s.status === 'active').length;
   const deviceAttentionCount = userSessions.filter(
     (s) => s.status === 'pending_approval' || (s.status === 'active' && s.adminAlertPending)
   ).length;
-  const { language, toggleLanguage, t } = useLanguage();
+  const { language, t } = useLanguage();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'direct' | 'group'>('all');
-  const [chatToDelete, setChatToDelete] = useState<ChatRoom | null>(null);
-  const [deletingChat, setDeletingChat] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [liveUsersMap, setLiveUsersMap] = useState<Record<string, DirectoryUser>>({});
   const [showMenu, setShowMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -163,8 +154,10 @@ export function Sidebar({
       : liveProfile?.displayName || details?.displayName || (language === 'bn' ? 'ব্যবহারকারী' : 'User');
 
     const photoURL = isDeleted
-      ? 'https://api.dicebear.com/7.x/bottts/svg?seed=deleted_user'
-      : liveProfile?.photoURL || details?.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${partnerId}`;
+      ? DEFAULT_DELETED_AVATAR
+      : liveProfile?.photoURL ||
+        details?.photoURL ||
+        generateInitialAvatarDataUrl(displayName, { seed: partnerId });
 
     return {
       name: displayName,
@@ -208,22 +201,27 @@ export function Sidebar({
   const displayUser = ghostUser || user;
 
   return (
-    <aside className="w-full md:w-80 lg:w-96 bg-slate-900 border-r border-slate-800 flex flex-col h-full select-none shrink-0">
-      {/* Normalized Top Header - Telegram / WhatsApp Clean Standard */}
-      <div className="h-15 px-4 bg-slate-900/95 border-b border-slate-800/80 flex items-center justify-between shrink-0">
-        {/* User Capsule */}
+    <aside className="w-full md:w-80 lg:w-[340px] bg-slate-900 border-r border-slate-800 flex flex-col h-full select-none shrink-0">
+      {/* Messenger Top Header */}
+      <div className="h-16 px-4 bg-slate-900/95 border-b border-slate-800/80 flex items-center justify-between shrink-0">
+        {/* User Profile Trigger */}
         <div
           onClick={ghostUser ? onExitGhostMode : onOpenProfile}
-          className={`flex items-center gap-2.5 p-1 -ml-1 rounded-2xl hover:bg-slate-800/70 cursor-pointer transition max-w-[210px] ${
+          className={`flex items-center gap-2.5 p-1 -ml-1 rounded-2xl hover:bg-slate-800/70 cursor-pointer transition max-w-[205px] ${
             ghostUser ? 'ring-1 ring-sky-500/40 bg-sky-950/20' : ''
           }`}
           title={ghostUser ? (language === 'bn' ? 'গোস্ট মোড থেকে অ্যাডমিন প্যানেলে ফিরুন' : 'Exit Ghost Mode') : t('openProfileTooltip')}
         >
           <div className="relative shrink-0">
             <img
-              src={displayUser?.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${displayUser?.userId}`}
+              src={
+                displayUser?.photoURL ||
+                generateInitialAvatarDataUrl(displayUser?.displayName || displayUser?.email || 'A', {
+                  seed: displayUser?.userId,
+                })
+              }
               alt={displayUser?.displayName || 'User'}
-              className={`w-9 h-9 rounded-full object-cover border bg-slate-800 shadow-sm ${
+              className={`w-9 h-9 rounded-full object-cover border bg-slate-800 shadow-xs ${
                 ghostUser ? 'border-sky-400' : 'border-slate-700'
               }`}
             />
@@ -234,26 +232,27 @@ export function Sidebar({
             )}
           </div>
           <div className="truncate">
-            <span className="text-xs font-bold text-white block truncate leading-tight">
+            <span className="text-[13px] font-bold text-white block truncate leading-tight">
               {displayUser?.displayName}
             </span>
-            <span className={`text-[10px] block font-medium leading-tight mt-0.5 ${
+            <span className={`text-[11px] block font-medium leading-tight mt-0.5 ${
               ghostUser ? 'text-sky-300' : 'text-emerald-400'
             }`}>
-              {ghostUser ? (language === 'bn' ? '👁️ ইনবক্স পরিদর্শন' : '👁️ Ghost Inbox') : t('online')}
+              {ghostUser ? (language === 'bn' ? 'ইনবক্স পরিদর্শন' : 'Ghost Inbox') : t('online')}
             </span>
           </div>
         </div>
 
         {/* Right Action Icons */}
-        <div className="flex items-center gap-0.5 relative" ref={menuRef}>
+        <div className="flex items-center gap-1 relative" ref={menuRef}>
           {!ghostUser && onOpenRequests && (
             <button
+              type="button"
               onClick={onOpenRequests}
-              className="relative p-2 rounded-xl text-slate-300 hover:text-emerald-400 hover:bg-slate-800 transition cursor-pointer"
+              className="relative min-w-[38px] min-h-[38px] p-2 rounded-xl text-slate-300 hover:text-emerald-400 hover:bg-slate-800 transition cursor-pointer flex items-center justify-center"
               title={language === 'bn' ? 'ফ্রেন্ডস ও রিকোয়েস্ট' : 'Friends & Requests'}
             >
-              <UserCheck className="w-4 h-4" />
+              <UserCheck className="w-[18px] h-[18px]" />
               {pendingRequestsCount > 0 && (
                 <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-slate-950 text-[9px] font-extrabold flex items-center justify-center shadow">
                   {pendingRequestsCount > 99 ? '99+' : pendingRequestsCount}
@@ -262,140 +261,110 @@ export function Sidebar({
             </button>
           )}
 
-          {!ghostUser && onOpenQrScanner && (
-            <button
-              onClick={onOpenQrScanner}
-              className="p-2 rounded-xl text-slate-300 hover:text-sky-400 hover:bg-slate-800 transition cursor-pointer"
-              title={language === 'bn' ? 'QR কোড স্ক্যান করুন' : 'Scan QR Code'}
-            >
-              <ScanLine className="w-4 h-4" />
-            </button>
-          )}
-
           {!ghostUser && (
             <button
+              type="button"
               onClick={onOpenNewChat}
-              className="p-2 rounded-xl text-slate-300 hover:text-emerald-400 hover:bg-slate-800 transition cursor-pointer"
+              className="min-w-[38px] min-h-[38px] p-2 rounded-xl text-slate-300 hover:text-emerald-400 hover:bg-slate-800 transition cursor-pointer flex items-center justify-center"
               title={t('newChatTooltip')}
             >
-              <MessageSquarePlus className="w-4 h-4" />
+              <MessageSquarePlus className="w-[18px] h-[18px]" />
             </button>
           )}
 
           <button
+            type="button"
             onClick={() => setShowMenu(!showMenu)}
-            className={`relative p-2 rounded-xl transition cursor-pointer ${
+            className={`relative min-w-[38px] min-h-[38px] p-2 rounded-xl transition cursor-pointer flex items-center justify-center ${
               showMenu
                 ? 'bg-slate-800 text-white'
                 : 'text-slate-400 hover:text-white hover:bg-slate-800'
             }`}
             title="Menu"
           >
-            <MoreVertical className="w-4 h-4" />
+            <MoreVertical className="w-[18px] h-[18px]" />
             {!ghostUser && deviceAttentionCount > 0 && (
-              <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-400" />
             )}
           </button>
 
-          {/* Standard 3-Dot Dropdown Menu (Telegram macOS / WhatsApp Web style) */}
+          {/* Messenger Dropdown Menu */}
           {showMenu && (
-            <div className="absolute right-0 top-11 z-50 w-56 bg-slate-900/95 border border-slate-700 rounded-2xl shadow-2xl py-1.5 backdrop-blur-md animate-in fade-in zoom-in-95 duration-100">
-              {/* Exit Ghost Mode Action if in Ghost Mode */}
+            <div className="absolute right-0 top-12 z-50 w-56 bg-slate-900/95 border border-slate-700/80 rounded-2xl shadow-2xl py-1.5 backdrop-blur-md animate-in fade-in zoom-in-95 duration-100">
               {ghostUser && onExitGhostMode && (
                 <button
+                  type="button"
                   onClick={() => {
                     setShowMenu(false);
                     onExitGhostMode();
                   }}
-                  className="w-full px-3.5 py-2 text-left text-xs bg-sky-950/50 text-sky-300 hover:bg-sky-900/60 hover:text-white flex items-center gap-2.5 cursor-pointer font-bold transition border-b border-slate-800"
+                  className="w-full px-3.5 py-2.5 text-left text-[13px] bg-sky-950/50 text-sky-300 hover:bg-sky-900/60 hover:text-white flex items-center gap-2.5 cursor-pointer font-semibold transition border-b border-slate-800"
                 >
                   <ArrowLeft className="w-4 h-4 text-sky-400" />
                   <span>{t('exitGhostModeBtn')}</span>
                 </button>
               )}
 
-              {/* Profile & Settings */}
+              {/* Settings */}
               <button
+                type="button"
                 onClick={() => {
                   setShowMenu(false);
                   onOpenProfile();
                 }}
-                className="w-full px-3.5 py-2 text-left text-xs text-slate-200 hover:bg-slate-800 hover:text-white flex items-center gap-2.5 cursor-pointer font-medium transition"
+                className="w-full px-3.5 py-2.5 text-left text-[13px] text-slate-200 hover:bg-slate-800 hover:text-white flex items-center justify-between cursor-pointer font-medium transition"
               >
-                <Settings className="w-4 h-4 text-slate-400" />
-                <span>{t('settingsTitle')}</span>
+                <span className="flex items-center gap-2.5">
+                  <Settings className="w-4 h-4 text-slate-400" />
+                  <span>{t('settingsTitle')}</span>
+                </span>
+                {!ghostUser && deviceAttentionCount > 0 && (
+                  <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
+                )}
               </button>
 
-              {/* Connected Devices Quick Shortcut */}
-              {!ghostUser && onOpenDevices && (
+              {/* Scan QR Code */}
+              {!ghostUser && onOpenQrScanner && (
                 <button
+                  type="button"
                   onClick={() => {
                     setShowMenu(false);
-                    onOpenDevices();
+                    onOpenQrScanner();
                   }}
-                  className="w-full px-3.5 py-2 text-left text-xs text-slate-200 hover:bg-slate-800 hover:text-white flex items-center justify-between cursor-pointer font-medium transition"
+                  className="w-full px-3.5 py-2.5 text-left text-[13px] text-slate-200 hover:bg-slate-800 hover:text-white flex items-center gap-2.5 cursor-pointer font-medium transition"
                 >
-                  <div className="flex items-center gap-2.5">
-                    <Smartphone className="w-4 h-4 text-sky-400" />
-                    <span>{language === 'bn' ? 'সংযুক্ত ডিভাইসসমূহ' : 'Connected Devices'}</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    {deviceAttentionCount > 0 && (
-                      <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-                    )}
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 font-mono font-bold">
-                      {activeDevicesCount}
-                    </span>
-                  </div>
+                  <ScanLine className="w-4 h-4 text-sky-400" />
+                  <span>{language === 'bn' ? 'QR কোড স্ক্যান করুন' : 'Scan QR Code'}</span>
                 </button>
               )}
 
-              {/* Language Switch */}
-              <button
-                onClick={() => {
-                  toggleLanguage();
-                }}
-                className="w-full px-3.5 py-2 text-left text-xs text-slate-200 hover:bg-slate-800 hover:text-white flex items-center justify-between cursor-pointer font-medium transition"
-              >
-                <div className="flex items-center gap-2.5">
-                  <Languages className="w-4 h-4 text-emerald-400" />
-                  <span>{language === 'en' ? 'Language: English' : 'ভাষা: বাংলা'}</span>
-                </div>
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 font-bold">
-                  {language === 'en' ? 'EN' : 'বাং'}
-                </span>
-              </button>
-
               {/* Share App Link */}
               <button
+                type="button"
                 onClick={() => {
                   setShowMenu(false);
                   onOpenShare();
                 }}
-                className="w-full px-3.5 py-2 text-left text-xs text-slate-200 hover:bg-slate-800 hover:text-white flex items-center gap-2.5 cursor-pointer font-medium transition"
+                className="w-full px-3.5 py-2.5 text-left text-[13px] text-slate-200 hover:bg-slate-800 hover:text-white flex items-center gap-2.5 cursor-pointer font-medium transition"
               >
-                <Globe className="w-4 h-4 text-sky-400" />
+                <Globe className="w-4 h-4 text-emerald-400" />
                 <span>{t('shareLinkBtn')}</span>
               </button>
 
-              {/* Super Admin Control Panel (Visible strictly to verified chinisdramaorg@gmail.com) */}
+              {/* Super Admin Console */}
               {isSuperAdmin(user?.email) && Boolean(firebaseUser?.emailVerified) && onOpenAdmin && (
                 <>
                   <div className="h-px bg-slate-800 my-1 mx-2" />
                   <button
+                    type="button"
                     onClick={() => {
                       setShowMenu(false);
                       onOpenAdmin();
                     }}
-                    className="w-full px-3.5 py-2 text-left text-xs text-emerald-300 hover:bg-emerald-950/40 hover:text-emerald-200 flex items-center justify-between cursor-pointer font-semibold transition"
+                    className="w-full px-3.5 py-2.5 text-left text-[13px] text-emerald-300 hover:bg-emerald-950/40 hover:text-emerald-200 flex items-center gap-2.5 cursor-pointer font-semibold transition"
                   >
-                    <div className="flex items-center gap-2.5">
-                      <Shield className="w-4 h-4 text-emerald-400" />
-                      <span>{t('superAdminBadge')}</span>
-                    </div>
-                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-mono font-bold">
-                      PANEL
-                    </span>
+                    <Shield className="w-4 h-4 text-emerald-400" />
+                    <span>{t('superAdminBadge')}</span>
                   </button>
                 </>
               )}
@@ -404,11 +373,12 @@ export function Sidebar({
 
               {/* Logout */}
               <button
+                type="button"
                 onClick={() => {
                   setShowMenu(false);
                   signOutUser();
                 }}
-                className="w-full px-3.5 py-2 text-left text-xs text-rose-400 hover:bg-rose-500/10 flex items-center gap-2.5 cursor-pointer font-medium transition"
+                className="w-full px-3.5 py-2.5 text-left text-[13px] text-rose-400 hover:bg-rose-500/10 flex items-center gap-2.5 cursor-pointer font-medium transition"
               >
                 <LogOut className="w-4 h-4" />
                 <span>{t('logoutBtn')}</span>
@@ -418,36 +388,38 @@ export function Sidebar({
         </div>
       </div>
 
-      {/* Clean Search Input & Segmented Filter Bar */}
-      <div className="p-3 border-b border-slate-800/60 bg-slate-900/30 space-y-2">
+      {/* Search & Filter Tabs */}
+      <div className="px-3.5 py-2.5 border-b border-slate-800/60 bg-slate-900/30 space-y-2">
         <div className="relative">
-          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-2.5" />
+          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             placeholder={t('searchPlaceholder')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-8 pr-7 py-1.5 bg-slate-800/70 border border-slate-700/50 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/60 transition"
+            className="w-full min-h-[38px] pl-9 pr-8 py-2 bg-slate-800/70 border border-slate-700/50 rounded-xl text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/60 transition"
           />
           {search && (
             <button
+              type="button"
               onClick={() => setSearch('')}
-              className="absolute right-2.5 top-2 text-slate-400 hover:text-white"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-0.5 cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
 
-        {/* Segmented Filter Pills */}
-        <div className="flex bg-slate-950/60 p-0.5 rounded-xl border border-slate-800/80 text-[11px]">
+        {/* Segmented Filter Tabs */}
+        <div className="flex bg-slate-950/60 p-1 rounded-xl border border-slate-800/80 text-xs">
           {(['all', 'direct', 'group'] as const).map((tag) => (
             <button
               key={tag}
+              type="button"
               onClick={() => setFilter(tag)}
-              className={`flex-1 py-1 rounded-lg font-medium transition cursor-pointer text-center ${
+              className={`flex-1 py-1.5 rounded-lg font-medium transition cursor-pointer text-center ${
                 filter === tag
-                  ? 'bg-slate-800 text-white font-semibold shadow-sm'
+                  ? 'bg-slate-800 text-white font-semibold shadow-xs'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
@@ -460,17 +432,18 @@ export function Sidebar({
       {/* Conversations List */}
       <div className="flex-1 overflow-y-auto divide-y divide-slate-800/20">
         {filteredChats.length === 0 ? (
-          <div className="p-8 text-center text-slate-500 flex flex-col items-center justify-center">
-            <div className="w-12 h-12 rounded-2xl bg-slate-800/60 flex items-center justify-center text-slate-400 mb-3">
+          <div className="p-8 text-center text-slate-500 flex flex-col items-center justify-center h-full">
+            <div className="w-12 h-12 rounded-full bg-slate-800/60 flex items-center justify-center text-slate-400 mb-3">
               <MessageCircle className="w-6 h-6 stroke-[1.5]" />
             </div>
-            <p className="text-xs font-semibold text-slate-300 mb-1">{t('noChatsFound')}</p>
-            <p className="text-[11px] text-slate-500 mb-4 max-w-[200px] leading-relaxed">
+            <p className="text-[13px] font-semibold text-slate-300 mb-1">{t('noChatsFound')}</p>
+            <p className="text-xs text-slate-500 mb-4 max-w-[220px] leading-relaxed">
               {t('noChatsSubtitle')}
             </p>
             <button
+              type="button"
               onClick={onOpenNewChat}
-              className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-medium transition cursor-pointer flex items-center gap-1.5 shadow"
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 shadow-xs"
             >
               <MessageSquarePlus className="w-3.5 h-3.5" />
               <span>{t('startChatting')}</span>
@@ -501,17 +474,17 @@ export function Sidebar({
               <div
                 key={chat.id}
                 onClick={() => onSelectChat(chat.id)}
-                className={`group flex items-center gap-3 px-3.5 py-2.5 transition cursor-pointer ${
+                className={`group flex items-center gap-3 px-3.5 py-3 transition cursor-pointer ${
                   isActive
-                    ? 'bg-slate-800 text-white shadow-xs'
-                    : 'hover:bg-slate-800/50'
+                    ? 'bg-slate-800/90 text-white'
+                    : 'hover:bg-slate-800/45'
                 }`}
               >
                 <div className="relative shrink-0">
                   <img
                     src={display.photo}
                     alt={display.name}
-                    className="w-10 h-10 rounded-full object-cover bg-slate-800 border border-slate-700/60 shadow-xs"
+                    className="w-11 h-11 rounded-full object-cover bg-slate-800 border border-slate-700/60"
                   />
                   {chat.type === 'group' ? (
                     <span className="absolute -bottom-0.5 -right-0.5 p-0.5 bg-emerald-700 rounded-full text-white">
@@ -523,28 +496,28 @@ export function Sidebar({
                 </div>
 
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between mb-0.5">
+                  <div className="flex items-center justify-between gap-2 mb-0.5">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="text-xs font-semibold text-white truncate max-w-[130px]">
+                      <span className="text-[14px] font-semibold text-white truncate">
                         {display.name}
                       </span>
                       {display.isDeleted ? (
-                        <span className="text-[10px] text-rose-400 font-medium shrink-0">
+                        <span className="text-[11px] text-rose-400 font-medium shrink-0">
                           · {t('deletedAccountStatus')}
                         </span>
                       ) : display.isSuspended ? (
-                        <span className="text-[10px] text-amber-400 font-medium shrink-0">
+                        <span className="text-[11px] text-amber-400 font-medium shrink-0">
                           · {t('userUnavailableBadge')}
                         </span>
                       ) : null}
                     </div>
-                    <span className={`text-[10px] shrink-0 font-medium ${isUnreadForMe ? 'text-emerald-400 font-semibold' : 'text-slate-400'}`}>
+                    <span className={`text-[11px] shrink-0 tabular-nums font-medium ${isUnreadForMe ? 'text-emerald-400 font-semibold' : 'text-slate-400'}`}>
                       {formatTime(chat.lastMessageTime || chat.updatedAt)}
                     </span>
                   </div>
 
-                  <div className="flex items-center justify-between text-xs text-slate-400 gap-2">
-                    <div className={`flex items-center gap-1 truncate text-[11px] ${isUnreadForMe ? 'text-emerald-200 font-semibold' : ''}`}>
+                  <div className="flex items-center justify-between text-slate-400 gap-2">
+                    <div className={`flex items-center gap-1 truncate text-[12.5px] ${isUnreadForMe ? 'text-emerald-200 font-semibold' : ''}`}>
                       {isSentByMe && (
                         <CheckCheck
                           className={`w-3.5 h-3.5 shrink-0 ${
@@ -555,27 +528,12 @@ export function Sidebar({
                       <span className="truncate">{chat.lastMessageText || t('noMessageYet')}</span>
                     </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
-                      {isUnreadForMe && (
-                        <span
-                          className="w-2 h-2 rounded-full bg-emerald-400 shrink-0 shadow-xs"
-                          title={language === 'bn' ? 'নতুন অপঠিত বার্তা' : 'Unread message'}
-                        />
-                      )}
-                      {!ghostUser && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setChatToDelete(chat);
-                          }}
-                          className="opacity-0 group-hover:opacity-100 p-1 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/15 transition cursor-pointer shrink-0"
-                          title={t('deleteChatTooltip')}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
+                    {isUnreadForMe && (
+                      <span
+                        className="w-2 h-2 rounded-full bg-emerald-400 shrink-0"
+                        title={language === 'bn' ? 'নতুন অপঠিত বার্তা' : 'Unread message'}
+                      />
+                    )}
                   </div>
                 </div>
               </div>
@@ -583,81 +541,6 @@ export function Sidebar({
           })
         )}
       </div>
-
-      {/* Clean Minimalist Bottom Footer */}
-      <div className="px-3.5 py-2 bg-slate-950/80 border-t border-slate-800/60 flex items-center justify-between text-[10px] text-slate-500">
-        <span className="font-medium">{t('appName')}</span>
-        <button
-          onClick={onOpenShare}
-          className="hover:text-emerald-400 transition cursor-pointer flex items-center gap-1"
-        >
-          <Globe className="w-3 h-3" />
-          <span>{t('shareLinkBtn')}</span>
-        </button>
-      </div>
-
-      {/* Delete Chat Confirmation Modal */}
-      {!ghostUser && chatToDelete && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in">
-          <div className="bg-slate-900 border border-slate-700/80 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4">
-            <div className="flex items-center gap-3 text-red-400">
-              <div className="w-10 h-10 rounded-xl bg-red-500/15 flex items-center justify-center shrink-0">
-                <AlertTriangle className="w-5 h-5 text-amber-400" />
-              </div>
-              <div>
-                <h4 className="text-sm font-bold text-white">{t('deleteConversationTitle')}</h4>
-                <p className="text-xs text-slate-400">
-                  {t('deleteConversationConfirmText', { name: getChatDisplay(chatToDelete).name })}
-                </p>
-              </div>
-            </div>
-            {deleteError && (
-              <div className="px-3 py-2 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 text-xs">
-                {deleteError}
-              </div>
-            )}
-            <div className="flex gap-2 justify-end pt-2">
-              <button
-                type="button"
-                disabled={deletingChat}
-                onClick={() => {
-                  setDeleteError(null);
-                  setChatToDelete(null);
-                }}
-                className="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-300 cursor-pointer disabled:opacity-50"
-              >
-                {t('cancel')}
-              </button>
-              <button
-                type="button"
-                disabled={deletingChat}
-                onClick={async () => {
-                  if (!user || !chatToDelete || deletingChat) return;
-                  setDeletingChat(true);
-                  setDeleteError(null);
-                  try {
-                    await deleteChatRoom(chatToDelete.id, user.userId);
-                    setChatToDelete(null);
-                  } catch (err) {
-                    console.error('Delete chat failed:', err);
-                    setDeleteError(
-                      language === 'bn'
-                        ? 'চ্যাট মুছতে সমস্যা হয়েছে। আবার চেষ্টা করুন।'
-                        : 'Failed to delete conversation. Please try again.'
-                    );
-                  } finally {
-                    setDeletingChat(false);
-                  }
-                }}
-                className="px-4 py-1.5 rounded-xl bg-red-600 hover:bg-red-500 disabled:opacity-50 text-xs font-semibold text-white cursor-pointer shadow flex items-center gap-1.5"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>{deletingChat ? (language === 'bn' ? 'মুছে ফেলা হচ্ছে...' : 'Deleting...') : t('delete')}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </aside>
   );
 }

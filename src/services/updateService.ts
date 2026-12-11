@@ -221,7 +221,7 @@ export async function publishAppRelease(
 
   try {
     await logAdminAction(
-      'create_announcement',
+      'publish_release',
       `Published APK Release v${info.versionName} (Build ${info.versionCode}) with download URL: ${info.apkDownloadUrl}`,
       adminEmail,
       `release_${info.versionCode}`,

@@ -2,6 +2,7 @@ import React from 'react';
 import { X, CheckCheck, Clock, MessageSquare } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useModalHistory } from '../hooks/useModalHistory';
+import { DEFAULT_DELETED_AVATAR, generateInitialAvatarDataUrl } from '../utils/avatarUtils';
 import type { ChatMessage, ChatRoom, DirectoryUser } from '../types/chat';
 
 interface MessageInfoModalProps {
@@ -46,7 +47,7 @@ export const MessageInfoModal: React.FC<MessageInfoModalProps> = ({
       return {
         userId: uid,
         displayName: t('deletedAccountName'),
-        photoURL: 'https://api.dicebear.com/7.x/bottts/svg?seed=deleted_user',
+        photoURL: DEFAULT_DELETED_AVATAR,
         seenAt: details?.seenAt,
       };
     }
@@ -171,7 +172,10 @@ export const MessageInfoModal: React.FC<MessageInfoModalProps> = ({
                   >
                     <div className="flex items-center gap-2.5">
                       <img
-                        src={member.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${member.userId}`}
+                        src={
+                          member.photoURL ||
+                          generateInitialAvatarDataUrl(member.displayName, { seed: member.userId })
+                        }
                         alt={member.displayName}
                         className="w-8 h-8 rounded-full object-cover bg-slate-800 border border-slate-700 shrink-0"
                       />
@@ -216,7 +220,10 @@ export const MessageInfoModal: React.FC<MessageInfoModalProps> = ({
                   >
                     <div className="flex items-center gap-2.5">
                       <img
-                        src={member.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${member.userId}`}
+                        src={
+                          member.photoURL ||
+                          generateInitialAvatarDataUrl(member.displayName, { seed: member.userId })
+                        }
                         alt={member.displayName}
                         className="w-8 h-8 rounded-full object-cover bg-slate-800 border border-slate-700 shrink-0"
                       />

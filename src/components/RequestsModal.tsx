@@ -9,6 +9,7 @@ import {
 } from '../services/chatService';
 import { useLanguage } from '../context/LanguageContext';
 import { useModalHistory } from '../hooks/useModalHistory';
+import { generateInitialAvatarDataUrl } from '../utils/avatarUtils';
 import type { Friendship, UserProfile } from '../types/chat';
 import {
   X,
@@ -43,7 +44,9 @@ function getOtherPartyProfile(f: Friendship, myUid: string): UserProfile {
     userId: otherId,
     displayName: preview?.displayName || 'User',
     email: '',
-    photoURL: preview?.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${otherId}`,
+    photoURL:
+      preview?.photoURL ||
+      generateInitialAvatarDataUrl(preview?.displayName || 'User', { seed: otherId }),
     username: preview?.username,
     createdAt: f.createdAt,
   };
@@ -180,7 +183,7 @@ export function RequestsModal({
           >
             <span>{language === 'bn' ? 'আগত' : 'Requests'}</span>
             {incoming.length > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-bold">
+              <span className="px-1.5 py-0.5 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-bold">
                 {incoming.length}
               </span>
             )}
@@ -256,7 +259,7 @@ export function RequestsModal({
                         <div className="text-[11px] text-slate-400 flex items-center gap-1.5 flex-wrap">
                           {other.username && <span className="font-mono text-emerald-400">@{other.username}</span>}
                           {f.source === 'qr' && (
-                            <span className="px-1.5 py-0.2 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 text-[9px] font-bold">
+                            <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 text-[9px] font-bold">
                               QR
                             </span>
                           )}

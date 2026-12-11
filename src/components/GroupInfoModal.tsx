@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useModalHistory } from '../hooks/useModalHistory';
+import { generateInitialAvatarDataUrl } from '../utils/avatarUtils';
 import type {
   ChatRoom,
   Friendship,
@@ -166,7 +167,9 @@ export const GroupInfoModal: React.FC<GroupInfoModalProps> = ({
         userId: partnerId,
         displayName: preview?.displayName || 'Friend',
         email: '',
-        photoURL: preview?.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${partnerId}`,
+        photoURL:
+          preview?.photoURL ||
+          generateInitialAvatarDataUrl(preview?.displayName || 'Friend', { seed: partnerId }),
         username: preview?.username,
         createdAt: f.createdAt,
       });
@@ -621,7 +624,7 @@ export const GroupInfoModal: React.FC<GroupInfoModalProps> = ({
                         <img
                           src={
                             req.photoURL ||
-                            `https://api.dicebear.com/7.x/bottts/svg?seed=${req.userId}`
+                            generateInitialAvatarDataUrl(req.displayName, { seed: req.userId })
                           }
                           alt={req.displayName}
                           className="w-8 h-8 rounded-full object-cover bg-slate-800 shrink-0"
@@ -766,7 +769,10 @@ export const GroupInfoModal: React.FC<GroupInfoModalProps> = ({
                         >
                           <div className="flex items-center gap-2">
                             <img
-                              src={u.photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${u.userId}`}
+                              src={
+                                u.photoURL ||
+                                generateInitialAvatarDataUrl(u.displayName, { seed: u.userId })
+                              }
                               alt={u.displayName}
                               className="w-7 h-7 rounded-full object-cover bg-slate-800"
                             />
@@ -849,7 +855,10 @@ export const GroupInfoModal: React.FC<GroupInfoModalProps> = ({
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <img
-                        src={photoURL || `https://api.dicebear.com/7.x/bottts/svg?seed=${uid}`}
+                        src={
+                          photoURL ||
+                          generateInitialAvatarDataUrl(displayName, { seed: uid })
+                        }
                         alt={displayName}
                         className="w-9 h-9 rounded-full object-cover bg-slate-800 border border-slate-700/80 shrink-0"
                       />
@@ -859,7 +868,7 @@ export const GroupInfoModal: React.FC<GroupInfoModalProps> = ({
                             {displayName}
                           </span>
                           {isSelf && (
-                            <span className="px-1.5 py-0.2 rounded bg-slate-800 text-slate-300 text-[9px] font-bold">
+                            <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[9px] font-bold">
                               {language === 'bn' ? 'আপনি' : 'You'}
                             </span>
                           )}
@@ -868,12 +877,12 @@ export const GroupInfoModal: React.FC<GroupInfoModalProps> = ({
                         {/* Badges */}
                         <div className="flex items-center gap-1.5 mt-0.5">
                           {isMemberCreator ? (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30 text-[9px] font-bold">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30 text-[9px] font-bold">
                               <Crown className="w-2.5 h-2.5" />
                               <span>{t('groupCreatorBadge')}</span>
                             </span>
                           ) : isMemberAdmin ? (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-[9px] font-bold">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-[9px] font-bold">
                               <Shield className="w-2.5 h-2.5" />
                               <span>{t('groupAdminBadge')}</span>
                             </span>

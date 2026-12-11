@@ -38,7 +38,7 @@ export function AdminOverviewTab({
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
       {/* Clean Single-Elevation Status Header */}
-      <div className="bg-slate-950/60 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-slate-950/40 border border-slate-800/80 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
           <div className="w-10 h-10 rounded-xl bg-slate-900 border border-slate-800 text-emerald-400 flex items-center justify-center shrink-0">
             <Lock className="w-5 h-5" />
@@ -56,9 +56,9 @@ export function AdminOverviewTab({
         </span>
       </div>
 
-      {/* Tabular KPI Metric Row */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <div className="bg-slate-950/60 border border-slate-800 p-4 rounded-xl">
+      {/* Unified Tabular KPI Summary Bar */}
+      <div className="bg-slate-950/40 border border-slate-800/80 rounded-2xl grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 overflow-hidden">
+        <div className="p-4 sm:p-5 border-b border-r border-slate-800/70 lg:border-b-0">
           <div className="text-[11px] font-medium text-slate-400 mb-1">
             {t('statTotalUsers')}
           </div>
@@ -67,7 +67,7 @@ export function AdminOverviewTab({
           </div>
         </div>
 
-        <div className="bg-slate-950/60 border border-slate-800 p-4 rounded-xl">
+        <div className="p-4 sm:p-5 border-b sm:border-r border-slate-800/70 lg:border-b-0">
           <div className="text-[11px] font-medium text-slate-400 mb-1">
             {t('statActiveNow')}
           </div>
@@ -76,7 +76,7 @@ export function AdminOverviewTab({
           </div>
         </div>
 
-        <div className="bg-slate-950/60 border border-slate-800 p-4 rounded-xl">
+        <div className="p-4 sm:p-5 border-b border-r sm:border-r-0 lg:border-r border-slate-800/70 lg:border-b-0">
           <div className="text-[11px] font-medium text-slate-400 mb-1">
             {t('statTotalChats')}
           </div>
@@ -88,7 +88,7 @@ export function AdminOverviewTab({
         <button
           type="button"
           onClick={() => onSelectTab('recovery')}
-          className="bg-slate-950/60 border border-slate-800 hover:border-amber-500/40 p-4 rounded-xl text-left transition cursor-pointer"
+          className="p-4 sm:p-5 border-b sm:border-b-0 sm:border-r border-slate-800/70 text-left hover:bg-slate-800/40 transition cursor-pointer"
         >
           <div className="text-[11px] font-medium text-slate-400 mb-1">
             {t('adminTabRecovery')}
@@ -101,7 +101,7 @@ export function AdminOverviewTab({
         <button
           type="button"
           onClick={() => onSelectTab('reports')}
-          className="bg-slate-950/60 border border-slate-800 hover:border-red-500/40 p-4 rounded-xl text-left transition cursor-pointer"
+          className="p-4 sm:p-5 border-r border-slate-800/70 text-left hover:bg-slate-800/40 transition cursor-pointer"
         >
           <div className="text-[11px] font-medium text-slate-400 mb-1">
             {t('statPendingReports')}
@@ -111,7 +111,7 @@ export function AdminOverviewTab({
           </div>
         </button>
 
-        <div className="bg-slate-950/60 border border-slate-800 p-4 rounded-xl">
+        <div className="p-4 sm:p-5">
           <div className="text-[11px] font-medium text-slate-400 mb-1">
             {t('statBannedUsers')}
           </div>
@@ -121,20 +121,22 @@ export function AdminOverviewTab({
         </div>
       </div>
 
-      {/* Quick Actions Grid (Flat 1px hairline list cards) */}
-      <div className="space-y-3">
-        <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+      {/* Quick Navigation List Panel */}
+      <div className="space-y-2.5">
+        <h4 className="text-xs font-semibold text-slate-400 px-0.5">
           {t('quickActionsTitle')}
         </h4>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="bg-slate-950/40 border border-slate-800/80 rounded-2xl grid grid-cols-1 md:grid-cols-2 divide-y divide-slate-800/70 overflow-hidden">
           <button
             type="button"
             onClick={() => onSelectTab('reports')}
-            className="p-4 bg-slate-950/60 border border-slate-800 hover:border-slate-700 rounded-xl text-left transition cursor-pointer flex items-start gap-3"
+            className="p-4 sm:px-5 hover:bg-slate-800/40 text-left transition cursor-pointer flex items-center gap-3.5 md:border-r md:border-slate-800/70"
           >
-            <Flag className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+            <span className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center shrink-0">
+              <Flag className="w-4 h-4 text-red-400" />
+            </span>
             <div className="min-w-0">
-              <div className="text-xs font-bold text-white">{t('quickReviewReportsBtn')}</div>
+              <div className="text-[13px] font-semibold text-white">{t('quickReviewReportsBtn')}</div>
               <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
                 {pendingReportsCount} {t('statPendingReports')}
               </div>
@@ -144,11 +146,13 @@ export function AdminOverviewTab({
           <button
             type="button"
             onClick={() => onSelectTab('recovery')}
-            className="p-4 bg-slate-950/60 border border-slate-800 hover:border-slate-700 rounded-xl text-left transition cursor-pointer flex items-start gap-3"
+            className="p-4 sm:px-5 hover:bg-slate-800/40 text-left transition cursor-pointer flex items-center gap-3.5"
           >
-            <KeyRound className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <span className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center shrink-0">
+              <KeyRound className="w-4 h-4 text-amber-400" />
+            </span>
             <div className="min-w-0">
-              <div className="text-xs font-bold text-white">{t('recoveryDeskTitle')}</div>
+              <div className="text-[13px] font-semibold text-white">{t('recoveryDeskTitle')}</div>
               <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
                 {pendingRecoveryCount}{' '}
                 {bn ? 'সাপোর্ট অনুরোধ অপেক্ষমাণ' : 'recovery requests pending'}
@@ -159,15 +163,17 @@ export function AdminOverviewTab({
           <button
             type="button"
             onClick={() => onSelectTab('users')}
-            className="p-4 bg-slate-950/60 border border-slate-800 hover:border-slate-700 rounded-xl text-left transition cursor-pointer flex items-start gap-3"
+            className="p-4 sm:px-5 hover:bg-slate-800/40 text-left transition cursor-pointer flex items-center gap-3.5 md:border-r md:border-slate-800/70"
           >
-            <Users className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+            <span className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center shrink-0">
+              <Users className="w-4 h-4 text-emerald-400" />
+            </span>
             <div className="min-w-0">
-              <div className="text-xs font-bold text-white">{t('quickSearchUsersBtn')}</div>
+              <div className="text-[13px] font-semibold text-white">{t('quickSearchUsersBtn')}</div>
               <div className="text-[11px] text-slate-400 mt-0.5">
                 {bn
-                  ? 'ইউজার ডোসিয়ার, পিন ও অ্যাক্টিভিটি দেখুন'
-                  : 'Inspect user dossiers, app-lock status & limits'}
+                  ? 'ইউজার তালিকা, পিন ও অ্যাক্টিভিটি দেখুন'
+                  : 'Browse user accounts, app-lock status & limits'}
               </div>
             </div>
           </button>
@@ -175,16 +181,18 @@ export function AdminOverviewTab({
           <button
             type="button"
             onClick={() => onSelectTab('security_policy')}
-            className="p-4 bg-slate-950/60 border border-slate-800 hover:border-slate-700 rounded-xl text-left transition cursor-pointer flex items-start gap-3"
+            className="p-4 sm:px-5 hover:bg-slate-800/40 text-left transition cursor-pointer flex items-center gap-3.5"
           >
-            <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+            <span className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-4 h-4 text-emerald-400" />
+            </span>
             <div className="min-w-0">
-              <div className="text-xs font-bold text-white">
+              <div className="text-[13px] font-semibold text-white">
                 {bn ? 'গ্লোবাল সিকিউরিটি নীতি' : 'Security & 2FA Policy'}
               </div>
               <div className="text-[11px] text-slate-400 mt-0.5">
                 {bn
-                  ? 'Magic Link, QR অনুমোদন ও ডিভাইস কোটা নিয়ন্ত্রণ'
+                  ? 'Magic Link, QR অনুমোদন ও ডিভাইস সীমা নিয়ন্ত্রণ'
                   : 'Configure Magic Link, QR login & device limits'}
               </div>
             </div>
@@ -193,14 +201,16 @@ export function AdminOverviewTab({
           <button
             type="button"
             onClick={() => onSelectTab('chat_audit')}
-            className="p-4 bg-slate-950/60 border border-slate-800 hover:border-slate-700 rounded-xl text-left transition cursor-pointer flex items-start gap-3"
+            className="p-4 sm:px-5 hover:bg-slate-800/40 text-left transition cursor-pointer flex items-center gap-3.5 md:border-r md:border-slate-800/70 md:border-b-0"
           >
-            <MessageSquare className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+            <span className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center shrink-0">
+              <MessageSquare className="w-4 h-4 text-sky-400" />
+            </span>
             <div className="min-w-0">
-              <div className="text-xs font-bold text-white">{t('chatAuditTitle')}</div>
+              <div className="text-[13px] font-semibold text-white">{t('chatAuditTitle')}</div>
               <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
                 {bn
-                  ? `${totalChatsCount}টি চ্যাট থ্রেড ও মেসেজ পরিদর্শন`
+                  ? `${totalChatsCount}টি সক্রিয় চ্যাট থ্রেড পরিদর্শন`
                   : `Inspect ${totalChatsCount} active chat threads`}
               </div>
             </div>
@@ -209,15 +219,19 @@ export function AdminOverviewTab({
           <button
             type="button"
             onClick={() => onSelectTab('backup')}
-            className="p-4 bg-slate-950/60 border border-slate-800 hover:border-slate-700 rounded-xl text-left transition cursor-pointer flex items-start gap-3"
+            className="p-4 sm:px-5 hover:bg-slate-800/40 text-left transition cursor-pointer flex items-center gap-3.5"
           >
-            <HardDrive className="w-4 h-4 text-purple-400 shrink-0 mt-0.5" />
+            <span className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center shrink-0">
+              <HardDrive className="w-4 h-4 text-purple-400" />
+            </span>
             <div className="min-w-0">
-              <div className="text-xs font-bold text-white">
-                {bn ? 'ড্রাইভ ব্যাকআপ ও ১ জিবি ক্লিন' : 'Drive Backup & 1 GiB Clean'}
+              <div className="text-[13px] font-semibold text-white">
+                {bn ? 'ক্লাউড ব্যাকআপ ও স্টোরেজ' : 'Backup & Storage'}
               </div>
               <div className="text-[11px] text-slate-400 mt-0.5 truncate">
-                anomahchatsarverorg@gmail.com
+                {bn
+                  ? 'ক্লাউড ড্রাইভ আর্কাইভ ও ডেটাবেস পরিষ্কার'
+                  : 'Cloud archive and database cleanup'}
               </div>
             </div>
           </button>
