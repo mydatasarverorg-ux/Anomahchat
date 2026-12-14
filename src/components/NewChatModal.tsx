@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { usePlatform } from '../context/PlatformContext';
 import { useModalHistory } from '../hooks/useModalHistory';
 import { generateInitialAvatarDataUrl } from '../utils/avatarUtils';
 import {
@@ -64,6 +65,7 @@ export function NewChatModal({
 }: NewChatModalProps) {
   const { user } = useAuth();
   const { t, language } = useLanguage();
+  const { features } = usePlatform();
   const [search, setSearch] = useState('');
   const [searchResults, setSearchResults] = useState<UserProfile[]>([]);
   const [searching, setSearching] = useState(false);
@@ -85,6 +87,20 @@ export function NewChatModal({
   const [creating, setCreating] = useState(false);
 
   useModalHistory(true, onClose);
+
+  useEffect(() => {
+    if (mode === 'group' && !features.allowGroupCreation) {
+      setMode('direct');
+    } else if (mode === 'public_groups' && !features.allowPublicGroups) {
+      setMode('direct');
+    }
+  }, [mode, features.allowGroupCreation, features.allowPublicGroups]);
+
+  useEffect(() => {
+    if (!features.allowPublicGroups && groupVisibility === 'public') {
+      setGroupVisibility('private');
+    }
+  }, [features.allowPublicGroups, groupVisibility]);
 
   const friendshipByPartnerId = useMemo(() => {
     const map = new Map<string, Friendship>();
@@ -150,7 +166,7 @@ export function NewChatModal({
 
   // Privacy-first user directory search in Direct tab (>= 2 chars)
   useEffect(() => {
-    if (!user || mode !== 'direct') {
+    if (!user || mode !== 'direct' || (!features.allowUsernameSearch && !features.allowPhoneDiscovery)) {
       setSearchResults([]);
       setSearching(false);
       return;
@@ -302,6 +318,14 @@ export function NewChatModal({
       if (prev.some((u) => u.userId === target.userId)) {
         return prev.filter((u) => u.userId !== target.userId);
       }
+      if (prev.length + 1 >= features.maxGroupMembers) {
+        setActionFeedback(
+          language === 'bn'
+            ? `একটি গ্রুপে সর্বোচ্চ ${features.maxGroupMembers} জন সদস্য থাকতে পারবেন।`
+            : `Maximum ${features.maxGroupMembers} members allowed per group.`
+        );
+        return prev;
+      }
       return [...prev, target];
     });
   };
@@ -395,47 +419,57 @@ export function NewChatModal({
           <h3 className="text-lg font-bold text-white mb-2 flex items-center gap-2">
             <UserPlus className="w-5 h-5 text-emerald-400" /> {t('newChatHeader')}
           </h3>
-          <div className="grid grid-cols-3 bg-slate-950/70 p-1 rounded-xl text-[11px] border border-slate-800 gap-1">
-            <button
-              type="button"
-              onClick={() => {
-                setMode('direct');
-                setActionFeedback(null);
-              }}
-              className={`py-1.5 px-1 rounded-lg font-medium transition cursor-pointer flex items-center justify-center gap-1 ${
-                mode === 'direct' ? 'bg-slate-800 text-white font-semibold shadow-xs' : 'text-slate-400 hover:text-white'
-              }`}
+          {(features.allowGroupCreation || features.allowPublicGroups) && (
+            <div
+              className={`grid ${
+                features.allowGroupCreation && features.allowPublicGroups ? 'grid-cols-3' : 'grid-cols-2'
+              } bg-slate-950/70 p-1 rounded-xl text-[11px] border border-slate-800 gap-1`}
             >
-              <MessageSquare className="w-3.5 h-3.5" />
-              <span className="truncate">{language === 'bn' ? 'বন্ধু / সার্চ' : 'Direct'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode('group');
-                setActionFeedback(null);
-              }}
-              className={`py-1.5 px-1 rounded-lg font-medium transition cursor-pointer flex items-center justify-center gap-1 ${
-                mode === 'group' ? 'bg-slate-800 text-white font-semibold shadow-xs' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <Users className="w-3.5 h-3.5" />
-              <span className="truncate">{t('newGroupTab')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode('public_groups');
-                setActionFeedback(null);
-              }}
-              className={`py-1.5 px-1 rounded-lg font-medium transition cursor-pointer flex items-center justify-center gap-1 ${
-                mode === 'public_groups' ? 'bg-slate-800 text-white font-semibold shadow-xs' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <Globe className="w-3.5 h-3.5" />
-              <span className="truncate">{language === 'bn' ? 'পাবলিক গ্রুপ' : 'Public Groups'}</span>
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('direct');
+                  setActionFeedback(null);
+                }}
+                className={`py-1.5 px-1 rounded-lg font-medium transition cursor-pointer flex items-center justify-center gap-1 ${
+                  mode === 'direct' ? 'bg-slate-800 text-white font-semibold shadow-xs' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+                <span className="truncate">{language === 'bn' ? 'বন্ধু / সার্চ' : 'Direct'}</span>
+              </button>
+              {features.allowGroupCreation && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('group');
+                    setActionFeedback(null);
+                  }}
+                  className={`py-1.5 px-1 rounded-lg font-medium transition cursor-pointer flex items-center justify-center gap-1 ${
+                    mode === 'group' ? 'bg-slate-800 text-white font-semibold shadow-xs' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span className="truncate">{t('newGroupTab')}</span>
+                </button>
+              )}
+              {features.allowPublicGroups && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('public_groups');
+                    setActionFeedback(null);
+                  }}
+                  className={`py-1.5 px-1 rounded-lg font-medium transition cursor-pointer flex items-center justify-center gap-1 ${
+                    mode === 'public_groups' ? 'bg-slate-800 text-white font-semibold shadow-xs' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  <span className="truncate">{language === 'bn' ? 'পাবলিক গ্রুপ' : 'Public Groups'}</span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Group Settings Header inside Group Mode */}
@@ -475,7 +509,7 @@ export function NewChatModal({
               maxLength={300}
             />
 
-            <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+            <div className={`grid ${features.allowPublicGroups ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5 text-[11px]`}>
               <button
                 type="button"
                 onClick={() => setGroupVisibility('private')}
@@ -488,18 +522,20 @@ export function NewChatModal({
                 <Lock className="w-3.5 h-3.5" />
                 <span>{language === 'bn' ? 'প্রাইভেট গ্রুপ' : 'Private Group'}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setGroupVisibility('public')}
-                className={`py-1.5 px-2.5 rounded-xl border font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition ${
-                  groupVisibility === 'public'
-                    ? 'bg-sky-500/15 border-sky-500/50 text-sky-300'
-                    : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Globe className="w-3.5 h-3.5" />
-                <span>{language === 'bn' ? 'পাবলিক গ্রুপ' : 'Public Group'}</span>
-              </button>
+              {features.allowPublicGroups && (
+                <button
+                  type="button"
+                  onClick={() => setGroupVisibility('public')}
+                  className={`py-1.5 px-2.5 rounded-xl border font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition ${
+                    groupVisibility === 'public'
+                      ? 'bg-sky-500/15 border-sky-500/50 text-sky-300'
+                      : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  <span>{language === 'bn' ? 'পাবলিক গ্রুপ' : 'Public Group'}</span>
+                </button>
+              )}
             </div>
 
             {groupVisibility === 'public' ? (
@@ -597,7 +633,7 @@ export function NewChatModal({
           </span>
 
           <div className="flex items-center gap-3">
-            {onOpenQrScanner && (
+            {onOpenQrScanner && features.enableQrScanner && (
               <button
                 type="button"
                 onClick={() => {
@@ -610,7 +646,7 @@ export function NewChatModal({
                 <span>{language === 'bn' ? 'QR স্ক্যান' : 'Scan QR'}</span>
               </button>
             )}
-            {onOpenShareQR && (
+            {onOpenShareQR && features.enableProfileShare && (
               <button
                 type="button"
                 onClick={() => {
@@ -905,28 +941,32 @@ export function NewChatModal({
                         <>
                           {onStartDirectCall && (
                             <>
-                              <button
-                                type="button"
-                                disabled={creating}
-                                onClick={() => handleStartDirectChat(u, 'audio')}
-                                title={t('audioCall')}
-                                className="p-1.5 rounded-lg bg-slate-900/80 hover:bg-emerald-600 text-slate-300 hover:text-white border border-slate-700/70 transition cursor-pointer"
-                              >
-                                <Phone className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={creating}
-                                onClick={() => handleStartDirectChat(u, 'video')}
-                                title={t('videoCall')}
-                                className="p-1.5 rounded-lg bg-slate-900/80 hover:bg-emerald-600 text-slate-300 hover:text-white border border-slate-700/70 transition cursor-pointer"
-                              >
-                                <Video className="w-3.5 h-3.5" />
-                              </button>
+                              {features.enableAudioCalls && (
+                                <button
+                                  type="button"
+                                  disabled={creating}
+                                  onClick={() => handleStartDirectChat(u, 'audio')}
+                                  title={t('audioCall')}
+                                  className="p-1.5 rounded-lg bg-slate-900/80 hover:bg-emerald-600 text-slate-300 hover:text-white border border-slate-700/70 transition cursor-pointer"
+                                >
+                                  <Phone className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              {features.enableVideoCalls && (
+                                <button
+                                  type="button"
+                                  disabled={creating}
+                                  onClick={() => handleStartDirectChat(u, 'video')}
+                                  title={t('videoCall')}
+                                  className="p-1.5 rounded-lg bg-slate-900/80 hover:bg-emerald-600 text-slate-300 hover:text-white border border-slate-700/70 transition cursor-pointer"
+                                >
+                                  <Video className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                             </>
                           )}
                         </>
-                      ) : isIncomingPending && rel ? (
+                      ) : !features.enableFriendsSystem ? null : isIncomingPending && rel ? (
                         <button
                           type="button"
                           disabled={isBusy}

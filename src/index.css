@@ -466,6 +466,25 @@ html:not([data-theme]) .bg-slate-800 {
 }
 
 /* ==========================================================================
+   Active Conversation Row Surface (Consistent Across All 3 Themes)
+   ========================================================================== */
+.chat-list-item-active {
+  background-color: rgba(30, 41, 59, 0.85);
+}
+
+[data-theme="minimal-light"] .chat-list-item-active {
+  background-color: #ecfdf5 !important;
+}
+
+[data-theme="telegram-blue"] .chat-list-item-active {
+  background-color: #2b5278 !important;
+}
+
+[data-theme="telegram-blue"] .chat-list-item-active .text-slate-400 {
+  color: #cbd5e1 !important;
+}
+
+/* ==========================================================================
    Standard Safe-Area Utilities & Ergonomics
    ========================================================================== */
 .safe-area-inset-top {

@@ -3,7 +3,7 @@ export type Language = 'en' | 'bn';
 export const translations = {
   en: {
     // General
-    appName: 'Anomah Messenger',
+    appName: 'Anomah Chat',
     tagline: 'Worldwide Cloud Messenger',
     ownedBy: 'Built & Owned by Mahi Muhtasim',
     versionBadge: 'Mahi A16',
@@ -35,7 +35,7 @@ export const translations = {
     offlineBanner: 'Offline Mode: Showing saved chats. New messages will automatically send when back online.',
 
     // Empty state
-    emptyChatTitle: 'Anomah Messenger',
+    emptyChatTitle: 'Anomah Chat',
     emptyChatSubtitle: 'Select a conversation from the left sidebar or start a new chat to begin messaging.',
     startNewChatBtn: 'Start New Chat',
     shareLinkBtn: 'Share Link',
@@ -500,7 +500,7 @@ export const translations = {
   },
   bn: {
     // General
-    appName: 'আনমাহ্ মেসেঞ্জার',
+    appName: 'Anomah Chat',
     tagline: 'ওয়ার্ল্ডওয়াইড ক্লাউড মেসেঞ্জার',
     ownedBy: 'মাহি মুহতাসিম কর্তৃক তৈরিকৃত ও পরিচালিত',
     versionBadge: 'Mahi A16',
@@ -532,7 +532,7 @@ export const translations = {
     offlineBanner: 'অফলাইন মোড: সংরক্ষিত চ্যাট দেখাচ্ছে। ইন্টারনেট সংযোগ এলে নতুন মেসেজ স্বয়ংক্রিয়ভাবে পাঠানো হবে।',
 
     // Empty state
-    emptyChatTitle: 'আনমাহ্ মেসেঞ্জার',
+    emptyChatTitle: 'Anomah Chat',
     emptyChatSubtitle: 'কথোপকথন শুরু করতে বামপাশের তালিকা থেকে কোনো চ্যাট নির্বাচন করুন অথবা নতুন মেসেজ পাঠান।',
     startNewChatBtn: 'নতুন চ্যাট শুরু করুন',
     shareLinkBtn: 'লিংক শেয়ার',

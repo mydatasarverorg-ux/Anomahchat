@@ -51,7 +51,26 @@ export interface AppSecuritySettings {
 export interface PublicAuthFlags {
   enableMagicLinkLogin: boolean;
   enableQrDeviceApproval: boolean;
+  allowNewSignups?: boolean;
+  enableGoogleSignIn?: boolean;
+  enableEmailPasswordSignIn?: boolean;
+  enablePwaInstallPrompt?: boolean;
+  maintenanceMode?: boolean;
+  maintenanceMessageEn?: string;
+  maintenanceMessageBn?: string;
   updatedAt: string;
+}
+
+export interface UserFeatureOverrides {
+  mailDisabled?: boolean;
+  callsDisabled?: boolean;
+  maxAliasesOverride?: number | null;
+}
+
+export interface UserMailAlias {
+  handle: string;
+  active: boolean;
+  createdAt: string;
 }
 
 export interface AdminSecuritySettings {
@@ -93,6 +112,13 @@ export interface UserProfile {
   deleteScheduledAt?: string;
   // Theme Preference
   themePreference?: ThemeMode;
+  customThemeId?: string | null;
+  mailInboxThemeId?: string | null;
+  // @anomah.me Internal Mail Identity (isolated from login email & chat username)
+  primaryMailHandle?: string;
+  mailAliases?: UserMailAlias[];
+  // Per-User Admin Feature Overrides
+  featureOverrides?: UserFeatureOverrides | null;
   // Super Admin & Moderation Controls
   role?: 'admin' | 'user';
   isBanned?: boolean;
@@ -244,11 +270,263 @@ export interface AdminAuditLog {
     | 'approve_device_session'
     | 'admin_device_login'
     | 'unlock_phone_cooldown'
-    | 'publish_release';
+    | 'publish_release'
+    | 'update_feature_controls'
+    | 'update_about_info'
+    | 'manage_custom_theme'
+    | 'manage_mail_template'
+    | 'resolve_support_ticket'
+    | 'update_user_overrides'
+    | 'revoke_mail_handle';
   targetId?: string;
   targetName?: string;
   details: string;
   timestamp: string;
+}
+
+export interface PlatformFeatureConfig {
+  // 1. Core Modules & Navigation (Auto-Reflow when disabled)
+  enableMailSystem: boolean;
+  enableQrScanner: boolean;
+  enableProfileShare: boolean;
+  enableFriendsSystem: boolean;
+  enableSupportDesk: boolean;
+  enableAboutPage: boolean;
+  enableManualUpdateCheck: boolean;
+  enablePwaInstallPrompt: boolean;
+  showGlobalAnnouncements: boolean;
+
+  // 2. Anomah Mail (@anomah.me) Micro-Controls
+  allowUserToUserMail: boolean;
+  allowMailAliases: boolean;
+  maxMailAliasesPerUser: number;
+  allowPrimaryMailChange: boolean;
+  allowMailAttachments: boolean;
+  maxMailAttachmentSizeMb: number;
+  dailyMailSendLimit: number;
+  maxMailBodyLength: number;
+  allowMailFromNonFriends: boolean;
+  mailTrashAutoPurgeDays: number;
+  reservedMailHandles: string[];
+
+  // 3. Chat & Messaging Micro-Controls
+  allowImageSharing: boolean;
+  allowVoiceNotes: boolean;
+  maxVoiceNoteSeconds: number;
+  allowMessageEdit: boolean;
+  messageEditWindowMinutes: number;
+  allowMessageDelete: boolean;
+  allowDeleteConversation: boolean;
+  allowMessageReplies: boolean;
+  allowEmojiReactions: boolean;
+  allowCopyMessageText: boolean;
+  allowMessageSeenInfo: boolean;
+  allowInAppSounds: boolean;
+  allowChatFilterTabs: boolean;
+  maxMessageLength: number;
+
+  // 4. Audio & Video Calls
+  enableAudioCalls: boolean;
+  enableVideoCalls: boolean;
+  maxCallDurationMinutes: number;
+
+  // 5. Groups & Discovery
+  allowGroupCreation: boolean;
+  allowPublicGroups: boolean;
+  allowGroupJoinRequests: boolean;
+  allowGroupInfoEditing: boolean;
+  allowGroupAdminManagement: boolean;
+  maxGroupMembers: number;
+  maxGroupsPerUser: number;
+  allowPhoneDiscovery: boolean;
+  allowUsernameSearch: boolean;
+  requireFriendshipToChat: boolean;
+  allowUserBlocking: boolean;
+  maxFriendRequestsPerDay: number;
+
+  // 6. Auth, Accounts & Profile
+  allowNewSignups: boolean;
+  enableGoogleSignIn: boolean;
+  enableEmailPasswordSignIn: boolean;
+  allowQuickTapSavedAccounts: boolean;
+  maxAccountsPerPhone: number;
+  phoneChangeCooldownDays: number;
+  accountDeleteGraceDays: number;
+  allowProfileNameEdit: boolean;
+  allowAvatarUpload: boolean;
+  allowUsernameChange: boolean;
+  allowAboutBioEdit: boolean;
+  allowSelfAccountDeletion: boolean;
+  allowUserReports: boolean;
+  dailyReportLimit: number;
+  forceAppLockPin: boolean;
+  allowPinDeviceApproval: boolean;
+
+  // 7. Appearance & Maintenance
+  allowThemeSwitching: boolean;
+  defaultTheme: ThemeMode;
+  allowLanguageSwitching: boolean;
+  maintenanceMode: boolean;
+  maintenanceMessageEn: string;
+  maintenanceMessageBn: string;
+  forceMinimumVersionCode: number;
+
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export interface AboutConfig {
+  appName: string;
+  taglineEn: string;
+  taglineBn: string;
+  descriptionEn: string;
+  descriptionBn: string;
+  developerName: string;
+  developerCredit: string;
+  contactEmail: string;
+  officialWebsite: string;
+  privacySummaryEn: string;
+  privacySummaryBn: string;
+  highlightsEn: string[];
+  highlightsBn: string[];
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export interface CustomChatTheme {
+  id: string;
+  name: string;
+  description?: string;
+  isActive: boolean;
+  canvasBg: string;
+  canvasWallpaperUrl?: string;
+  panelBg: string;
+  cardBg: string;
+  borderColor: string;
+  accentColor: string;
+  outgoingBubbleBg: string;
+  outgoingTextColor: string;
+  incomingBubbleBg: string;
+  incomingTextColor: string;
+  textPrimary: string;
+  textMuted: string;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
+}
+
+export type MailTemplateKind = 'inbox_theme' | 'compose_template';
+
+export interface CustomMailTemplate {
+  id: string;
+  name: string;
+  description?: string;
+  kind: MailTemplateKind;
+  isActive: boolean;
+  headerBg: string;
+  headerTextColor: string;
+  canvasBg: string;
+  cardBg: string;
+  accentColor: string;
+  bannerImageUrl?: string;
+  badgeText?: string;
+  headerTitle?: string;
+  defaultSubject?: string;
+  bodyTemplate?: string;
+  footerNote?: string;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
+}
+
+export type SupportTicketCategory = 'bug' | 'account' | 'safety' | 'feedback' | 'other';
+export type SupportTicketStatus = 'pending' | 'in_review' | 'resolved' | 'dismissed';
+
+export interface SupportTicket {
+  id: string;
+  senderUid: string;
+  senderName: string;
+  senderEmail: string;
+  senderMailHandle?: string;
+  senderUsername?: string;
+  recipientAddress: string;
+  category: SupportTicketCategory;
+  subject: string;
+  body: string;
+  status: SupportTicketStatus;
+  adminReply?: string;
+  repliedAt?: string;
+  repliedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type MailCategory = 'personal' | 'official' | 'work' | 'important';
+export type MailFolder = 'inbox' | 'sent' | 'starred' | 'trash';
+
+export interface MailHandleRecord {
+  handle: string;
+  address: string;
+  ownerUid: string;
+  ownerName: string;
+  ownerPhoto?: string;
+  isPrimary: boolean;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AnomahMail {
+  id: string;
+  senderUid: string;
+  senderName: string;
+  senderPhoto?: string;
+  senderHandle: string;
+  senderAddress: string;
+  recipientUid: string;
+  recipientName: string;
+  recipientPhoto?: string;
+  recipientHandle: string;
+  recipientAddress: string;
+  participantIds: string[];
+  subject: string;
+  body: string;
+  category: MailCategory;
+  templateId?: string;
+  templateSnapshot?: {
+    name: string;
+    headerBg: string;
+    headerTextColor: string;
+    cardBg: string;
+    accentColor: string;
+    badgeText?: string;
+    headerTitle?: string;
+    footerNote?: string;
+  };
+  attachmentUrl?: string;
+  attachmentName?: string;
+  readByRecipient: boolean;
+  readAt?: string;
+  starredBy: string[];
+  trashedBy: string[];
+  deletedBy: string[];
+  replyCount: number;
+  lastReplyAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MailReply {
+  id: string;
+  mailId: string;
+  senderUid: string;
+  senderName: string;
+  senderPhoto?: string;
+  senderAddress: string;
+  body: string;
+  attachmentUrl?: string;
+  attachmentName?: string;
+  createdAt: string;
 }
 
 export type MessageType = 'text' | 'image' | 'audio' | 'file' | 'call';

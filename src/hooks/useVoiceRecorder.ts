@@ -9,6 +9,8 @@ interface UseVoiceRecorderParams {
   disabled: boolean;
   language: string;
   t: (key: any, params?: Record<string, any>) => string;
+  maxDurationSeconds?: number;
+  allowSounds?: boolean;
 }
 
 export function useVoiceRecorder({
@@ -17,6 +19,8 @@ export function useVoiceRecorder({
   disabled,
   language,
   t,
+  maxDurationSeconds = 120,
+  allowSounds = true,
 }: UseVoiceRecorderParams) {
   const [isRecording, setIsRecording] = useState(false);
   const [recordDuration, setRecordDuration] = useState(0);
@@ -208,7 +212,9 @@ export function useVoiceRecorder({
                 mediaUrl: base64Audio,
                 audioDuration: elapsedSeconds,
               });
-              sounds.playMessageSent();
+              if (allowSounds) {
+                sounds.playMessageSent();
+              }
             } catch (err) {
               console.warn('Voice message delivery notice:', err);
               setMicError(
@@ -235,11 +241,12 @@ export function useVoiceRecorder({
       setRecordDuration(0);
       setIsRecording(true);
 
+      const effectiveMaxSeconds = Math.max(15, Math.min(600, maxDurationSeconds || 120));
       if (durationIntervalRef.current) clearInterval(durationIntervalRef.current);
       durationIntervalRef.current = setInterval(() => {
         const secs = Math.round((Date.now() - recordingStartTimeRef.current) / 1000);
         setRecordDuration(secs);
-        if (secs >= 90) {
+        if (secs >= effectiveMaxSeconds) {
           stopRecording(false);
         }
       }, 500);

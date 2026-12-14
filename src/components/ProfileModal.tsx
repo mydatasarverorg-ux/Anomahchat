@@ -1,16 +1,25 @@
 import { useState, useEffect, useRef } from 'react';
+import { doc, updateDoc } from 'firebase/firestore';
+import { db } from '../firebase/config';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { usePlatform } from '../context/PlatformContext';
 import { useModalHistory } from '../hooks/useModalHistory';
 import { isUsernameAvailable } from '../services/chatService';
-import { isSuperAdmin, SUPER_ADMIN_EMAIL } from '../services/adminService';
+import { isSuperAdmin, SUPER_ADMIN_EMAIL, SUPPORT_DESK_ADDRESS } from '../services/adminService';
+import { submitSupportTicket, subscribeToMySupportTickets } from '../services/supportService';
 import { validateMobileNumber } from '../utils/phoneUtils';
 import { getPhoneSlotStatus, type PhoneSlotStatus } from '../services/phoneRegistryService';
+import { AppLogo } from './AppLogo';
 import { PWAInstallButton } from './PWAInstallButton';
 import { QrScannerModal } from './QrScannerModal';
 import { ProfileSecuritySection } from './profile/ProfileSecuritySection';
 import { ProfileDevicesSection } from './profile/ProfileDevicesSection';
-import type { ThemeMode } from '../types/chat';
+import type {
+  SupportTicket,
+  SupportTicketCategory,
+  ThemeMode,
+} from '../types/chat';
 import {
   X,
   Check,
@@ -33,6 +42,13 @@ import {
   ImagePlus,
   Shuffle,
   AtSign,
+  LifeBuoy,
+  Info,
+  Send,
+  CheckCircle2,
+  Clock,
+  ShieldCheck,
+  Sparkles,
 } from 'lucide-react';
 import { compressAvatarForProfile } from '../utils/imageCompressor';
 import {
@@ -60,6 +76,8 @@ export type ProfileTabId =
   | 'security'
   | 'devices'
   | 'appearance'
+  | 'support'
+  | 'about'
   | 'language'
   | 'danger';
 
@@ -105,6 +123,7 @@ export function ProfileModal({
   } = useAuth();
 
   const { language, setLanguage, t } = useLanguage();
+  const { features, aboutConfig, activeCustomThemes } = usePlatform();
   const bn = language === 'bn';
   const isUserSuperAdmin = isSuperAdmin(user?.email) && Boolean(firebaseUser?.emailVerified);
 
@@ -171,6 +190,13 @@ export function ProfileModal({
     getAppNotificationPermission()
   );
 
+  // Support Desk State
+  const [supportTickets, setSupportTickets] = useState<SupportTicket[]>([]);
+  const [supportCategory, setSupportCategory] = useState<SupportTicketCategory>('bug');
+  const [supportSubject, setSupportSubject] = useState('');
+  const [supportBody, setSupportBody] = useState('');
+  const [supportBusy, setSupportBusy] = useState(false);
+
   const flashSuccess = (msg: string, ms = 3500) => {
     setErrorMessage(null);
     setSuccessMessage(msg);
@@ -196,6 +222,14 @@ export function ProfileModal({
       window.removeEventListener('focus', syncNotif);
     };
   }, []);
+
+  useEffect(() => {
+    if (!user?.userId || !features.enableSupportDesk) {
+      setSupportTickets([]);
+      return;
+    }
+    return subscribeToMySupportTickets(user.userId, setSupportTickets);
+  }, [user?.userId, features.enableSupportDesk]);
 
   const handleCheckForUpdates = async () => {
     setCheckingUpdate(true);
@@ -430,14 +464,19 @@ export function ProfileModal({
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!displayName.trim()) return;
+    const effectiveName = features.allowProfileNameEdit
+      ? displayName.trim()
+      : (user?.displayName || displayName).trim();
+    if (!effectiveName) return;
     setSaving(true);
     setErrorMessage(null);
     setSuccessMessage(null);
 
     try {
-      const cleanUsername = username.trim().toLowerCase().replace(/^@/, '');
-      if (cleanUsername && cleanUsername !== (user?.username || '')) {
+      const cleanUsername = features.allowUsernameChange
+        ? username.trim().toLowerCase().replace(/^@/, '')
+        : (user?.username || '');
+      if (features.allowUsernameChange && cleanUsername && cleanUsername !== (user?.username || '')) {
         if (cleanUsername.length < 3) {
           throw new Error(t('usernameMinLength'));
         }
@@ -447,10 +486,13 @@ export function ProfileModal({
         }
       }
 
+      const effectiveAbout = features.allowAboutBioEdit ? about.trim() : (user?.about || defaultAbout);
+      const effectivePhoto = features.allowAvatarUpload ? photoURL : (user?.photoURL || '');
+
       await updateProfile(
-        displayName.trim(),
-        about.trim(),
-        photoURL,
+        effectiveName,
+        effectiveAbout,
+        effectivePhoto,
         cleanUsername
       );
 
@@ -481,7 +523,7 @@ export function ProfileModal({
         user?.photoURL || photoURL,
         undefined,
         phoneCheck.normalized,
-        discoverableByPhone
+        features.allowPhoneDiscovery ? discoverableByPhone : false
       );
 
       flashSuccess(t('profileSavedSuccess'), 3000);
@@ -489,6 +531,36 @@ export function ProfileModal({
       setErrorMessage(err instanceof Error ? err.message : t('profileUpdateError'));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSubmitSupportMail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    setSupportBusy(true);
+    setErrorMessage(null);
+    try {
+      await submitSupportTicket(
+        user,
+        {
+          category: supportCategory,
+          subject: supportSubject,
+          body: supportBody,
+        },
+        features.dailyReportLimit
+      );
+      setSupportSubject('');
+      setSupportBody('');
+      flashSuccess(
+        bn
+          ? 'আপনার মেইল/রিপোর্ট সফলভাবে Anomah Support Desk-এ পাঠানো হয়েছে!'
+          : 'Your message has been delivered to Anomah Support Desk!',
+        4000
+      );
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to submit support message.');
+    } finally {
+      setSupportBusy(false);
     }
   };
 
@@ -652,32 +724,65 @@ export function ProfileModal({
         },
       ],
     },
-    {
-      title: bn ? 'সুরক্ষা ও নিয়ন্ত্রণ' : 'Account Control',
-      items: [
-        isUserSuperAdmin
-          ? {
-              id: 'danger',
-              label: bn ? 'অ্যাকাউন্ট সুরক্ষা' : 'Account Protection',
-              icon: Shield,
-              adminProtected: true,
-            }
-          : {
-              id: 'danger',
-              label: t('tabDanger'),
-              icon: Trash2,
-              danger: true,
-            },
-      ],
-    },
+    ...(features.enableSupportDesk || features.enableAboutPage
+      ? [
+          {
+            title: bn ? 'সহায়তা ও তথ্য' : 'Help & About',
+            items: [
+              ...(features.enableSupportDesk
+                ? [
+                    {
+                      id: 'support' as ProfileTabId,
+                      label: bn ? 'সাপোর্ট ডেস্ক' : 'Support Desk',
+                      icon: LifeBuoy,
+                    },
+                  ]
+                : []),
+              ...(features.enableAboutPage
+                ? [
+                    {
+                      id: 'about' as ProfileTabId,
+                      label: bn ? 'অ্যাপ সম্পর্কে' : 'About Anomah Chat',
+                      icon: Info,
+                    },
+                  ]
+                : []),
+            ],
+          },
+        ]
+      : []),
+    ...(isUserSuperAdmin || features.allowSelfAccountDeletion
+      ? [
+          {
+            title: bn ? 'সুরক্ষা ও নিয়ন্ত্রণ' : 'Account Control',
+            items: [
+              isUserSuperAdmin
+                ? {
+                    id: 'danger' as ProfileTabId,
+                    label: bn ? 'অ্যাকাউন্ট সুরক্ষা' : 'Account Protection',
+                    icon: Shield,
+                    adminProtected: true,
+                  }
+                : {
+                    id: 'danger' as ProfileTabId,
+                    label: t('tabDanger'),
+                    icon: Trash2,
+                    danger: true,
+                  },
+            ],
+          },
+        ]
+      : []),
   ];
 
   const flatNavItems = navGroups.flatMap((g) => g.items);
 
   const cooldownInfo = (() => {
-    if (!user?.lastPhoneChangedAt || user.phoneChangeCooldownBypass) return null;
+    if (!user?.lastPhoneChangedAt || user.phoneChangeCooldownBypass || features.phoneChangeCooldownDays <= 0) {
+      return null;
+    }
     const lastMs = new Date(user.lastPhoneChangedAt).getTime();
-    const cooldownMs = 30 * 24 * 60 * 60 * 1000;
+    const cooldownMs = features.phoneChangeCooldownDays * 24 * 60 * 60 * 1000;
     if (!Number.isFinite(lastMs) || Date.now() - lastMs >= cooldownMs) return null;
     return Math.max(
       1,
@@ -870,7 +975,7 @@ export function ProfileModal({
             <div className="space-y-2 pt-3 mt-4 border-t border-slate-800">
               <PWAInstallButton variant="sidebar" />
 
-              {isNativeApkApp() && (
+              {isNativeApkApp() && features.enableManualUpdateCheck && (
                 <div className="space-y-1.5 pt-1">
                   <div className="flex items-center justify-between px-1">
                     <span className="text-[11px] text-slate-400">
@@ -970,7 +1075,7 @@ export function ProfileModal({
                         </div>
                       </div>
 
-                      {onOpenShareQR && (
+                      {features.enableProfileShare && onOpenShareQR && (
                         <button
                           type="button"
                           onClick={() => {
@@ -986,6 +1091,7 @@ export function ProfileModal({
                     </div>
 
                     {/* Avatar Selection Strip */}
+                    {features.allowAvatarUpload && (
                     <div className="space-y-2.5">
                       <div className="flex items-center justify-between gap-2 px-0.5">
                         <label className="text-xs font-semibold text-slate-400">
@@ -1098,6 +1204,7 @@ export function ProfileModal({
                         </div>
                       </div>
                     </div>
+                    )}
 
                     {/* Section 1: Public Profile Fields */}
                     <div className="space-y-2.5">
@@ -1113,13 +1220,15 @@ export function ProfileModal({
                           <input
                             type="text"
                             value={displayName}
+                            disabled={!features.allowProfileNameEdit}
                             onChange={(e) => setDisplayName(e.target.value)}
-                            className="w-full min-h-[42px] px-3.5 py-2 bg-slate-900 border border-slate-700 rounded-xl text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 transition"
+                            className="w-full min-h-[42px] px-3.5 py-2 bg-slate-900 border border-slate-700 rounded-xl text-[13px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 transition disabled:opacity-60"
                             placeholder={t('displayNamePlaceholder')}
                             required
                           />
                         </div>
 
+                        {features.allowAboutBioEdit && (
                         <div className="space-y-1.5">
                           <div className="flex items-center justify-between gap-2">
                             <label className="block text-[13px] font-medium text-slate-300">
@@ -1138,7 +1247,9 @@ export function ProfileModal({
                             maxLength={150}
                           />
                         </div>
+                        )}
 
+                        {features.allowUsernameChange && (
                         <div className="space-y-1.5 sm:col-span-2 pt-2 border-t border-slate-800/60">
                           <label className="block text-[13px] font-medium text-slate-300">
                             {t('uniqueUsernameLabel')}
@@ -1172,6 +1283,7 @@ export function ProfileModal({
                             )}
                           </div>
                         </div>
+                        )}
                       </div>
                     </div>
                   </form>
@@ -1336,107 +1448,178 @@ export function ProfileModal({
                     </div>
 
                     {/* Visual Theme Selector Cards */}
-                    <div className="space-y-2.5">
-                      <div className="text-xs font-semibold text-slate-400 px-0.5">
-                        {bn ? 'রঙ ও থিম নির্বাচন' : 'Theme Mode'}
-                      </div>
+                    {features.allowThemeSwitching ? (
+                      <div className="space-y-3">
+                        <div className="text-xs font-semibold text-slate-400 px-0.5">
+                          {bn ? 'রঙ ও থিম নির্বাচন' : 'Theme Mode'}
+                        </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        {[
-                          {
-                            id: 'deep-slate' as ThemeMode,
-                            nameKey: 'themeDeepSlateName',
-                            descKey: 'themeDeepSlateDesc',
-                            icon: Moon,
-                            canvasClass: 'bg-[#0b1120] border-[#1e293b]',
-                            sidebarClass: 'bg-[#020617] border-[#1e293b]',
-                            bubbleInClass: 'bg-[#1e293b]',
-                            bubbleOutClass: 'bg-[#059669]',
-                          },
-                          {
-                            id: 'minimal-light' as ThemeMode,
-                            nameKey: 'themeMinimalLightName',
-                            descKey: 'themeMinimalLightDesc',
-                            icon: Sun,
-                            canvasClass: 'bg-[#f8fafc] border-[#e2e8f0]',
-                            sidebarClass: 'bg-[#ffffff] border-[#e2e8f0]',
-                            bubbleInClass: 'bg-[#e2e8f0]',
-                            bubbleOutClass: 'bg-[#059669]',
-                          },
-                          {
-                            id: 'telegram-blue' as ThemeMode,
-                            nameKey: 'themeTelegramBlueName',
-                            descKey: 'themeTelegramBlueDesc',
-                            icon: Compass,
-                            canvasClass: 'bg-[#0e1621] border-[#2b394a]',
-                            sidebarClass: 'bg-[#17212b] border-[#2b394a]',
-                            bubbleInClass: 'bg-[#182533]',
-                            bubbleOutClass: 'bg-[#2b5278]',
-                          },
-                        ].map((item) => {
-                          const Icon = item.icon;
-                          const isSelected = theme === item.id;
-                          return (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onClick={() => setTheme(item.id)}
-                              className={`p-3 rounded-2xl text-left transition cursor-pointer flex flex-col gap-3 border ${
-                                isSelected
-                                  ? 'bg-emerald-500/10 border-emerald-500 ring-2 ring-emerald-500/15'
-                                  : 'bg-slate-950/60 border-slate-800 hover:bg-slate-800/40'
-                              }`}
-                            >
-                              {/* Authentic Mini UI Preview Swatch */}
-                              <div
-                                className={`w-full h-20 rounded-xl border overflow-hidden flex ${item.canvasClass}`}
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          {[
+                            {
+                              id: 'deep-slate' as ThemeMode,
+                              nameKey: 'themeDeepSlateName',
+                              descKey: 'themeDeepSlateDesc',
+                              icon: Moon,
+                              canvasClass: 'bg-[#0b1120] border-[#1e293b]',
+                              sidebarClass: 'bg-[#020617] border-[#1e293b]',
+                              bubbleInClass: 'bg-[#1e293b]',
+                              bubbleOutClass: 'bg-[#059669]',
+                            },
+                            {
+                              id: 'minimal-light' as ThemeMode,
+                              nameKey: 'themeMinimalLightName',
+                              descKey: 'themeMinimalLightDesc',
+                              icon: Sun,
+                              canvasClass: 'bg-[#f8fafc] border-[#e2e8f0]',
+                              sidebarClass: 'bg-[#ffffff] border-[#e2e8f0]',
+                              bubbleInClass: 'bg-[#e2e8f0]',
+                              bubbleOutClass: 'bg-[#059669]',
+                            },
+                            {
+                              id: 'telegram-blue' as ThemeMode,
+                              nameKey: 'themeTelegramBlueName',
+                              descKey: 'themeTelegramBlueDesc',
+                              icon: Compass,
+                              canvasClass: 'bg-[#0e1621] border-[#2b394a]',
+                              sidebarClass: 'bg-[#17212b] border-[#2b394a]',
+                              bubbleInClass: 'bg-[#182533]',
+                              bubbleOutClass: 'bg-[#2b5278]',
+                            },
+                          ].map((item) => {
+                            const Icon = item.icon;
+                            const isSelected = theme === item.id && !user?.customThemeId;
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={async () => {
+                                  setTheme(item.id);
+                                  if (user?.userId && user.customThemeId) {
+                                    await updateDoc(doc(db, 'users', user.userId), {
+                                      customThemeId: '',
+                                    }).catch(() => {});
+                                  }
+                                }}
+                                className={`p-3 rounded-2xl text-left transition cursor-pointer flex flex-col gap-3 border ${
+                                  isSelected
+                                    ? 'bg-emerald-500/10 border-emerald-500 ring-2 ring-emerald-500/15'
+                                    : 'bg-slate-950/60 border-slate-800 hover:bg-slate-800/40'
+                                }`}
                               >
                                 <div
-                                  className={`w-8 h-full border-r p-1.5 flex flex-col gap-1.5 ${item.sidebarClass}`}
+                                  className={`w-full h-20 rounded-xl border overflow-hidden flex ${item.canvasClass}`}
                                 >
-                                  <span className="w-4 h-4 rounded-full bg-[#10b981]/30 block" />
-                                  <span className="w-full h-1 rounded-full bg-current opacity-15 block" />
-                                  <span className="w-3/4 h-1 rounded-full bg-current opacity-10 block" />
-                                </div>
-                                <div className="flex-1 p-2 flex flex-col justify-between">
-                                  <div className="flex flex-col gap-1.5">
+                                  <div
+                                    className={`w-8 h-full border-r p-1.5 flex flex-col gap-1.5 ${item.sidebarClass}`}
+                                  >
+                                    <span className="w-4 h-4 rounded-full bg-[#10b981]/30 block" />
+                                    <span className="w-full h-1 rounded-full bg-current opacity-15 block" />
+                                    <span className="w-3/4 h-1 rounded-full bg-current opacity-10 block" />
+                                  </div>
+                                  <div className="flex-1 p-2 flex flex-col justify-between">
+                                    <div className="flex flex-col gap-1.5">
+                                      <span
+                                        className={`w-3/4 h-3 rounded-lg block ${item.bubbleInClass}`}
+                                      />
+                                      <span
+                                        className={`w-2/3 h-3 rounded-lg self-end block ${item.bubbleOutClass}`}
+                                      />
+                                    </div>
                                     <span
-                                      className={`w-3/4 h-3 rounded-lg block ${item.bubbleInClass}`}
-                                    />
-                                    <span
-                                      className={`w-2/3 h-3 rounded-lg self-end block ${item.bubbleOutClass}`}
+                                      className={`w-full h-2.5 rounded-md block opacity-75 ${item.sidebarClass}`}
                                     />
                                   </div>
-                                  <span
-                                    className={`w-full h-2.5 rounded-md block opacity-75 ${item.sidebarClass}`}
-                                  />
                                 </div>
-                              </div>
 
-                              {/* Title & Selection Indicator */}
-                              <div className="flex items-start justify-between gap-2">
-                                <div className="min-w-0">
-                                  <div className="flex items-center gap-1.5">
-                                    <Icon className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                                    <span className="text-xs font-bold text-white truncate">
-                                      {t(item.nameKey as Parameters<typeof t>[0])}
-                                    </span>
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5">
+                                      <Icon className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                      <span className="text-xs font-bold text-white truncate">
+                                        {t(item.nameKey as Parameters<typeof t>[0])}
+                                      </span>
+                                    </div>
+                                    <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
+                                      {t(item.descKey as Parameters<typeof t>[0])}
+                                    </p>
                                   </div>
-                                  <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
-                                    {t(item.descKey as Parameters<typeof t>[0])}
-                                  </p>
+                                  {isSelected && (
+                                    <span className="w-5 h-5 rounded-full bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
+                                      <Check className="w-3.5 h-3.5" />
+                                    </span>
+                                  )}
                                 </div>
-                                {isSelected && (
-                                  <span className="w-5 h-5 rounded-full bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
-                                    <Check className="w-3.5 h-3.5" />
-                                  </span>
-                                )}
-                              </div>
-                            </button>
-                          );
-                        })}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {activeCustomThemes.length > 0 && (
+                          <div className="space-y-2 pt-2">
+                            <div className="text-xs font-semibold text-emerald-400 flex items-center gap-1.5 px-0.5">
+                              <Sparkles className="w-3.5 h-3.5" />
+                              <span>{bn ? 'কাস্টম ডিজাইন থিম' : 'Custom Admin Themes'}</span>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                              {activeCustomThemes.map((ct) => {
+                                const isSelected = user?.customThemeId === ct.id;
+                                return (
+                                  <button
+                                    key={ct.id}
+                                    type="button"
+                                    onClick={async () => {
+                                      setTheme('deep-slate');
+                                      if (user?.userId) {
+                                        await updateDoc(doc(db, 'users', user.userId), {
+                                          customThemeId: ct.id,
+                                        }).catch(() => {});
+                                      }
+                                    }}
+                                    className={`p-3 rounded-2xl text-left transition cursor-pointer flex flex-col gap-2.5 border ${
+                                      isSelected
+                                        ? 'bg-emerald-500/10 border-emerald-500 ring-2 ring-emerald-500/15'
+                                        : 'bg-slate-950/60 border-slate-800 hover:bg-slate-800/40'
+                                    }`}
+                                  >
+                                    <div
+                                      className="w-full h-16 rounded-xl border p-2 flex flex-col justify-between"
+                                      style={{ backgroundColor: ct.canvasBg, borderColor: ct.borderColor }}
+                                    >
+                                      <span
+                                        className="w-2/3 h-2.5 rounded-lg block"
+                                        style={{ backgroundColor: ct.incomingBubbleBg }}
+                                      />
+                                      <span
+                                        className="w-2/3 h-2.5 rounded-lg self-end block"
+                                        style={{ backgroundColor: ct.outgoingBubbleBg }}
+                                      />
+                                    </div>
+                                    <div className="flex items-center justify-between gap-2">
+                                      <div className="min-w-0">
+                                        <div className="text-xs font-bold text-white truncate">{ct.name}</div>
+                                        <p className="text-[10px] text-slate-400 truncate">
+                                          {ct.description || (bn ? 'কাস্টম থিম' : 'Custom Theme')}
+                                        </p>
+                                      </div>
+                                      {isSelected && (
+                                        <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                                      )}
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
                       </div>
-                    </div>
+                    ) : (
+                      <div className="p-3.5 bg-slate-950/60 border border-slate-800 rounded-2xl text-xs text-slate-400">
+                        {bn
+                          ? 'অ্যাডমিন বর্তমানে থিম পরিবর্তন সীমিত রেখেছেন।'
+                          : 'Theme switching is currently managed by the administrator.'}
+                      </div>
+                    )}
 
                     {/* Message & Call Notifications */}
                     {isAppNotificationSupported() && (
@@ -1518,6 +1701,7 @@ export function ProfileModal({
                     )}
 
                     {/* Language Selector inside Preferences */}
+                    {features.allowLanguageSwitching && (
                     <div className="space-y-2.5">
                       <div className="text-xs font-semibold text-slate-400 px-0.5">
                         {bn ? 'ইন্টারফেসের ভাষা' : 'Interface Language'}
@@ -1572,6 +1756,7 @@ export function ProfileModal({
                         })}
                       </div>
                     </div>
+                    )}
 
                     {/* App & Updates Section (Consistent across Desktop & Mobile) */}
                     <div className="space-y-2.5">
@@ -1588,7 +1773,7 @@ export function ProfileModal({
                             v{APP_VERSION.versionName}
                           </span>
                         </div>
-                        {isNativeApkApp() && (
+                        {isNativeApkApp() && features.enableManualUpdateCheck && (
                           <div className="space-y-2 pt-2 border-t border-slate-800/60">
                             <button
                               type="button"
@@ -1620,6 +1805,244 @@ export function ProfileModal({
                         )}
                       </div>
                     </div>
+                  </div>
+                )}
+
+                {/* TAB 5: Support Desk (To: support@anomah.me) */}
+                {activeTab === 'support' && features.enableSupportDesk && (
+                  <div className="space-y-6">
+                    <div className="pb-4 border-b border-slate-800">
+                      <h4 className="text-base font-bold text-white tracking-tight flex items-center gap-2">
+                        <LifeBuoy className="w-4 h-4 text-emerald-400" />
+                        <span>{bn ? 'সাপোর্ট ও কাস্টম মেইল ডেস্ক' : 'Support & Help Desk'}</span>
+                      </h4>
+                      <p className="text-xs text-slate-400 mt-1">
+                        {bn
+                          ? `সরাসরি ${SUPPORT_DESK_ADDRESS} ঠিকানায় সমস্যা বা মতামত পাঠান এবং অ্যাডমিনের উত্তর দেখুন।`
+                          : `Send support mail directly to ${SUPPORT_DESK_ADDRESS} and track admin replies here.`}
+                      </p>
+                    </div>
+
+                    <form
+                      onSubmit={handleSubmitSupportMail}
+                      className="p-4 sm:p-5 bg-slate-950/50 border border-slate-800 rounded-2xl space-y-3.5"
+                    >
+                      <div className="flex items-center justify-between text-xs bg-slate-900/90 border border-slate-800 rounded-xl px-3 py-2">
+                        <span className="text-slate-400">{bn ? 'প্রাপক:' : 'To:'}</span>
+                        <span className="font-mono text-emerald-400 font-semibold">
+                          {SUPPORT_DESK_ADDRESS}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="text-[11px] text-slate-400 block mb-1">
+                            {bn ? 'বিষয়ের ধরন' : 'Category'}
+                          </label>
+                          <select
+                            value={supportCategory}
+                            onChange={(e) => setSupportCategory(e.target.value as SupportTicketCategory)}
+                            className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white"
+                          >
+                            <option value="bug">{bn ? 'বাগ বা টেকনিক্যাল সমস্যা' : 'Bug / Technical Issue'}</option>
+                            <option value="account">{bn ? 'অ্যাকাউন্ট ও প্রাইভেসি' : 'Account & Privacy'}</option>
+                            <option value="abuse">{bn ? 'নিরাপত্তা ও অভিযোগ' : 'Safety & Abuse Report'}</option>
+                            <option value="feature">{bn ? 'নতুন ফিচারের পরামর্শ' : 'Feature Request'}</option>
+                            <option value="other">{bn ? 'অন্যান্য' : 'Other Inquiry'}</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="text-[11px] text-slate-400 block mb-1">
+                            {bn ? 'শিরোনাম (Subject)' : 'Subject'}
+                          </label>
+                          <input
+                            type="text"
+                            value={supportSubject}
+                            onChange={(e) => setSupportSubject(e.target.value)}
+                            maxLength={150}
+                            placeholder={bn ? 'সংক্ষেপে বিষয় লিখুন' : 'Brief summary of your issue'}
+                            className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white"
+                            required
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="text-[11px] text-slate-400 block mb-1">
+                          {bn ? 'বিস্তারিত বার্তা' : 'Detailed Message'}
+                        </label>
+                        <textarea
+                          rows={4}
+                          value={supportBody}
+                          onChange={(e) => setSupportBody(e.target.value)}
+                          maxLength={3000}
+                          placeholder={
+                            bn
+                              ? 'আপনার সমস্যা বা মতামত বিস্তারিত লিখুন...'
+                              : 'Describe your issue or message clearly...'
+                          }
+                          className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white resize-none"
+                          required
+                        />
+                      </div>
+
+                      <div className="flex justify-end">
+                        <button
+                          type="submit"
+                          disabled={supportBusy || !supportSubject.trim() || !supportBody.trim()}
+                          className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer"
+                        >
+                          {supportBusy ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Send className="w-3.5 h-3.5" />
+                          )}
+                          <span>{bn ? 'সাপোর্ট মেইল পাঠান' : 'Send to Support Desk'}</span>
+                        </button>
+                      </div>
+                    </form>
+
+                    {/* Sent Support Tickets History */}
+                    <div className="space-y-2.5">
+                      <div className="text-xs font-semibold text-slate-400 px-0.5">
+                        {bn ? 'আমার পাঠানো সাপোর্ট মেইলসমূহ' : 'My Sent Support Mails'}
+                      </div>
+                      {supportTickets.length === 0 ? (
+                        <div className="p-6 text-center bg-slate-950/40 border border-slate-800 rounded-2xl text-xs text-slate-500">
+                          {bn ? 'আপনি এখনো কোনো সাপোর্ট মেইল পাঠাননি।' : 'No support tickets submitted yet.'}
+                        </div>
+                      ) : (
+                        <div className="space-y-2.5">
+                          {supportTickets.map((tk) => (
+                            <div
+                              key={tk.id}
+                              className="p-4 bg-slate-950/60 border border-slate-800 rounded-2xl space-y-2"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-bold text-white">{tk.subject}</span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold inline-flex items-center gap-1 ${
+                                    tk.status === 'resolved'
+                                      ? 'bg-emerald-500/20 text-emerald-300'
+                                      : tk.status === 'in_review'
+                                      ? 'bg-sky-500/20 text-sky-300'
+                                      : 'bg-amber-500/20 text-amber-300'
+                                  }`}
+                                >
+                                  {tk.status === 'resolved' ? (
+                                    <CheckCircle2 className="w-3 h-3" />
+                                  ) : (
+                                    <Clock className="w-3 h-3" />
+                                  )}
+                                  <span>{tk.status}</span>
+                                </span>
+                              </div>
+                              <p className="text-xs text-slate-300 whitespace-pre-wrap">{tk.body}</p>
+                              <div className="text-[10px] text-slate-500">
+                                {new Date(tk.createdAt).toLocaleString()}
+                              </div>
+                              {tk.adminReply && (
+                                <div className="p-3 bg-emerald-950/30 border border-emerald-500/30 rounded-xl space-y-1">
+                                  <div className="text-[10px] font-bold text-emerald-400">
+                                    {bn ? 'অ্যাডমিন উত্তর:' : 'Admin Reply:'}
+                                  </div>
+                                  <p className="text-xs text-emerald-100 whitespace-pre-wrap">{tk.adminReply}</p>
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* TAB 6: Dynamic About Anomah Chat */}
+                {activeTab === 'about' && features.enableAboutPage && (
+                  <div className="space-y-6">
+                    <div className="p-5 sm:p-6 bg-slate-950/60 border border-slate-800 rounded-3xl flex flex-col items-center text-center space-y-3">
+                      <AppLogo className="w-16 h-16 drop-shadow-md" />
+                      <div>
+                        <h4 className="text-lg font-bold text-white">{aboutConfig.appName}</h4>
+                        <p className="text-xs text-emerald-400 font-medium mt-0.5">
+                          {bn ? aboutConfig.taglineBn : aboutConfig.taglineEn}
+                        </p>
+                      </div>
+                      <span className="px-3 py-1 rounded-full bg-slate-900 border border-slate-700 text-[11px] font-mono text-slate-300">
+                        v{APP_VERSION.versionName} (Build {APP_VERSION.versionCode})
+                      </span>
+                    </div>
+
+                    <div className="p-4 sm:p-5 bg-slate-950/40 border border-slate-800 rounded-2xl space-y-3">
+                      <div className="text-xs font-bold text-white">
+                        {bn ? 'প্ল্যাটফর্ম পরিচিতি' : 'Platform Overview'}
+                      </div>
+                      <p className="text-xs text-slate-300 leading-relaxed">
+                        {bn ? aboutConfig.descriptionBn : aboutConfig.descriptionEn}
+                      </p>
+                      <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
+                        {(bn ? aboutConfig.highlightsBn : aboutConfig.highlightsEn).map((hl, idx) => (
+                          <div key={idx} className="flex items-start gap-2 text-xs text-slate-300">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                            <span>{hl}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="p-4 sm:p-5 bg-slate-950/40 border border-slate-800 rounded-2xl space-y-2.5 text-xs">
+                      <div className="font-bold text-white flex items-center gap-2">
+                        <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                        <span>{bn ? 'গোপনীয়তা ও সুরক্ষা নীতি' : 'Privacy & Isolation Architecture'}</span>
+                      </div>
+                      <p className="text-slate-300 leading-relaxed">
+                        {bn ? aboutConfig.privacySummaryBn : aboutConfig.privacySummaryEn}
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      <div className="p-4 bg-slate-950/50 border border-slate-800 rounded-2xl space-y-1">
+                        <span className="text-[11px] text-slate-400 block">
+                          {bn ? 'ডেভেলপার ও মালিকানা' : 'Developer & Owner'}
+                        </span>
+                        <span className="font-bold text-white block">{aboutConfig.developerName}</span>
+                        <span className="text-[11px] text-slate-400 block">{aboutConfig.developerCredit}</span>
+                      </div>
+                      <div className="p-4 bg-slate-950/50 border border-slate-800 rounded-2xl space-y-1">
+                        <span className="text-[11px] text-slate-400 block">
+                          {bn ? 'যোগাযোগ ও সাপোর্ট' : 'Official Support'}
+                        </span>
+                        <span className="font-mono font-bold text-emerald-400 block">
+                          {aboutConfig.contactEmail}
+                        </span>
+                        {aboutConfig.officialWebsite && (
+                          <span className="text-[11px] text-sky-400 break-all block">
+                            {aboutConfig.officialWebsite}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {isNativeApkApp() && features.enableManualUpdateCheck && (
+                      <div className="p-4 bg-slate-950/50 border border-slate-800 rounded-2xl flex items-center justify-between gap-3">
+                        <div className="text-xs text-slate-300">
+                          {updateStatusMessage || (bn ? 'নতুন APK আপডেট যাচাই করুন' : 'Check for latest APK release')}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleCheckForUpdates}
+                          disabled={checkingUpdate}
+                          className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+                        >
+                          {checkingUpdate ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <RefreshCw className="w-3.5 h-3.5" />
+                          )}
+                          <span>{bn ? 'চেক আপডেট' : 'Check Updates'}</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1666,7 +2089,7 @@ export function ProfileModal({
                         </div>
                       )}
                     </div>
-                  ) : (
+                  ) : features.allowSelfAccountDeletion ? (
                     <div className="space-y-6">
                       <div className="pb-4 border-b border-slate-800">
                         <h4 className="text-base font-bold text-rose-400 tracking-tight flex items-center gap-2">
@@ -1675,8 +2098,8 @@ export function ProfileModal({
                         </h4>
                         <p className="text-xs text-slate-400 mt-1 leading-relaxed">
                           {bn
-                            ? 'স্থায়ীভাবে অ্যাকাউন্ট মুছে ফেলার সময়সূচী ও তথ্য সুরক্ষা নিয়মাবলি।'
-                            : 'Permanent account deletion scheduling and 15-day grace policy.'}
+                            ? `স্থায়ীভাবে অ্যাকাউন্ট মুছে ফেলার সময়সূচী (${features.accountDeleteGraceDays} দিন গ্রেস পিরিয়ড)।`
+                            : `Permanent account deletion scheduling and ${features.accountDeleteGraceDays}-day grace policy.`}
                         </p>
                       </div>
 
@@ -1698,7 +2121,7 @@ export function ProfileModal({
                         </div>
                       </div>
                     </div>
-                  ))}
+                  ) : null)}
               </div>
             </div>
 
@@ -1731,7 +2154,7 @@ export function ProfileModal({
                   <button
                     type="submit"
                     form="profile-form"
-                    disabled={saving || !displayName.trim() || !hasProfileChanges}
+                    disabled={saving || (!displayName.trim() && features.allowProfileNameEdit) || !hasProfileChanges}
                     className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
                   >
                     <Check className="w-3.5 h-3.5" />

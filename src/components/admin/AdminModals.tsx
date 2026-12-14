@@ -12,6 +12,7 @@ import {
   Laptop,
   Lock,
   LogOut,
+  Mail,
   MessageSquare,
   Phone,
   RotateCcw,
@@ -19,6 +20,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   ShieldOff,
+  Sliders,
   Smartphone,
   Trash2,
   Unlock,
@@ -36,6 +38,7 @@ import type {
   DeviceSession,
   PasswordRecoveryRequest,
   PhoneRegistryEntry,
+  UserFeatureOverrides,
   UserProfile,
 } from '../../types/chat';
 
@@ -70,6 +73,8 @@ interface AdminModalsProps {
   onAdminForceLogoutDevice?: (targetUser: UserProfile, deviceId: string) => void;
   onAdminApproveDevice?: (targetUser: UserProfile, deviceId: string) => void;
   onAdminDeleteDevice?: (targetUser: UserProfile, deviceId: string) => void;
+  onUpdateUserFeatureOverrides?: (u: UserProfile, overrides: UserFeatureOverrides | null) => void;
+  onRevokeUserMailHandle?: (u: UserProfile, handle: string) => void;
 
   // Recovery Modal
   selectedRecovery: PasswordRecoveryRequest | null;
@@ -127,6 +132,8 @@ export function AdminModals({
   onAdminForceLogoutDevice,
   onAdminApproveDevice,
   onAdminDeleteDevice,
+  onUpdateUserFeatureOverrides,
+  onRevokeUserMailHandle,
   selectedRecovery,
   onCloseRecovery,
   recoveryAdminNotes,
@@ -150,6 +157,9 @@ export function AdminModals({
 }: AdminModalsProps) {
   const [userMobileLimitDraft, setUserMobileLimitDraft] = useState<string>('');
   const [userWebLimitDraft, setUserWebLimitDraft] = useState<string>('');
+  const [mailDisabledDraft, setMailDisabledDraft] = useState(false);
+  const [callsDisabledDraft, setCallsDisabledDraft] = useState(false);
+  const [maxAliasesDraft, setMaxAliasesDraft] = useState('');
   const isDossierSuperAdmin = Boolean(
     selectedDossierUser && isSuperAdmin(selectedDossierUser.email)
   );
@@ -175,11 +185,21 @@ export function AdminModals({
         ? String(selectedDossierUser.deviceLimits.web)
         : String(defaultW)
     );
+    setMailDisabledDraft(Boolean(selectedDossierUser.featureOverrides?.mailDisabled));
+    setCallsDisabledDraft(Boolean(selectedDossierUser.featureOverrides?.callsDisabled));
+    setMaxAliasesDraft(
+      typeof selectedDossierUser.featureOverrides?.maxAliasesOverride === 'number'
+        ? String(selectedDossierUser.featureOverrides.maxAliasesOverride)
+        : ''
+    );
   }, [
     selectedDossierUser?.userId,
     selectedDossierUser?.email,
     selectedDossierUser?.deviceLimits?.mobile,
     selectedDossierUser?.deviceLimits?.web,
+    selectedDossierUser?.featureOverrides?.mailDisabled,
+    selectedDossierUser?.featureOverrides?.callsDisabled,
+    selectedDossierUser?.featureOverrides?.maxAliasesOverride,
     globalSecuritySettings?.defaultMobileLimit,
     globalSecuritySettings?.defaultWebLimit,
     adminSecuritySettings?.adminMobileLimit,
@@ -895,6 +915,172 @@ export function AdminModals({
                 )}
               </div>
             </div>
+
+            {/* Per-User Feature Overrides & @anomah.me Mail Handles */}
+            {!isDossierDeleted && (onUpdateUserFeatureOverrides || onRevokeUserMailHandle) && (
+              <div className="bg-slate-950/80 border border-slate-800 p-4 rounded-2xl space-y-3 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Sliders className="w-4 h-4 text-emerald-400" />
+                    <span className="text-xs font-bold text-white">
+                      {language === 'bn'
+                        ? 'ইউজারের ব্যক্তিগত ফিচার ও @anomah.me নিয়ন্ত্রণ'
+                        : 'Per-User Feature Overrides & @anomah.me Handles'}
+                    </span>
+                  </div>
+                  {selectedDossierUser.featureOverrides && onUpdateUserFeatureOverrides && (
+                    <button
+                      type="button"
+                      disabled={securityActionBusy}
+                      onClick={() => onUpdateUserFeatureOverrides(selectedDossierUser, null)}
+                      className="px-2 py-0.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-[10px] font-semibold cursor-pointer inline-flex items-center gap-1"
+                    >
+                      <RotateCcw className="w-2.5 h-2.5" />
+                      <span>{language === 'bn' ? 'ডিফল্ট' : 'Reset'}</span>
+                    </button>
+                  )}
+                </div>
+
+                {!isDossierSuperAdmin && onUpdateUserFeatureOverrides && (
+                  <div className="space-y-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <label className="flex items-center justify-between gap-2 p-2.5 bg-slate-900 border border-slate-800 rounded-xl cursor-pointer">
+                        <span className="text-[11px] text-slate-200">
+                          {language === 'bn' ? 'মেইল ফিচার বন্ধ করুন' : 'Disable Anomah Mail'}
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={mailDisabledDraft}
+                          onChange={(e) => setMailDisabledDraft(e.target.checked)}
+                          className="accent-rose-500 w-4 h-4"
+                        />
+                      </label>
+                      <label className="flex items-center justify-between gap-2 p-2.5 bg-slate-900 border border-slate-800 rounded-xl cursor-pointer">
+                        <span className="text-[11px] text-slate-200">
+                          {language === 'bn' ? 'অডিও/ভিডিও কল বন্ধ' : 'Disable All Calls'}
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={callsDisabledDraft}
+                          onChange={(e) => setCallsDisabledDraft(e.target.checked)}
+                          className="accent-rose-500 w-4 h-4"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="flex items-end gap-2">
+                      <div className="flex-1 space-y-1">
+                        <label className="text-[10px] text-slate-400 block">
+                          {language === 'bn'
+                            ? 'ব্যক্তিগত অ্যালিয়াস সীমা (ফাঁকা = গ্লোবাল)'
+                            : 'Max Mail Aliases Override (blank = Global)'}
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={10}
+                          value={maxAliasesDraft}
+                          onChange={(e) => setMaxAliasesDraft(e.target.value)}
+                          placeholder={language === 'bn' ? 'গ্লোবাল ডিফল্ট' : 'Global default'}
+                          className="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white font-mono"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={securityActionBusy}
+                        onClick={() => {
+                          const parsedAlias =
+                            maxAliasesDraft.trim() === ''
+                              ? undefined
+                              : Math.min(10, Math.max(0, Number(maxAliasesDraft) || 0));
+                          const nextOv: UserFeatureOverrides = {
+                            ...(mailDisabledDraft ? { mailDisabled: true } : {}),
+                            ...(callsDisabledDraft ? { callsDisabled: true } : {}),
+                            ...(parsedAlias !== undefined ? { maxAliasesOverride: parsedAlias } : {}),
+                          };
+                          onUpdateUserFeatureOverrides(
+                            selectedDossierUser,
+                            Object.keys(nextOv).length > 0 ? nextOv : null
+                          );
+                        }}
+                        className="py-1.5 px-3 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold cursor-pointer inline-flex items-center gap-1"
+                      >
+                        <Save className="w-3.5 h-3.5" />
+                        <span>{language === 'bn' ? 'সেভ' : 'Apply'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {(selectedDossierUser.primaryMailHandle ||
+                  (selectedDossierUser.mailAliases && selectedDossierUser.mailAliases.length > 0)) && (
+                  <div className="space-y-1.5 pt-2 border-t border-slate-800/80">
+                    <div className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                      <Mail className="w-3 h-3 text-emerald-400" />
+                      <span>
+                        {language === 'bn'
+                          ? 'সংরক্ষিত @anomah.me এড্রেসসমূহ'
+                          : 'Claimed @anomah.me Addresses'}
+                      </span>
+                    </div>
+                    {selectedDossierUser.primaryMailHandle && (
+                      <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-slate-900 border border-slate-800 rounded-xl">
+                        <div className="min-w-0 truncate">
+                          <span className="font-mono text-emerald-300 font-semibold">
+                            {selectedDossierUser.primaryMailHandle}@anomah.me
+                          </span>
+                          <span className="ml-2 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[9px] font-bold">
+                            PRIMARY
+                          </span>
+                        </div>
+                        {onRevokeUserMailHandle && (
+                          <button
+                            type="button"
+                            disabled={securityActionBusy}
+                            onClick={() =>
+                              onRevokeUserMailHandle(
+                                selectedDossierUser,
+                                selectedDossierUser.primaryMailHandle!
+                              )
+                            }
+                            className="px-2 py-0.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-[10px] font-semibold cursor-pointer"
+                          >
+                            {language === 'bn' ? 'বাতিল' : 'Revoke'}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {(selectedDossierUser.mailAliases || []).map((alias) => (
+                      <div
+                        key={alias.handle}
+                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-slate-900 border border-slate-800 rounded-xl"
+                      >
+                        <div className="min-w-0 truncate">
+                          <span className="font-mono text-sky-300">
+                            {alias.handle}@anomah.me
+                          </span>
+                          <span className="ml-2 px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[9px]">
+                            {alias.active ? 'ALIAS' : 'PAUSED'}
+                          </span>
+                        </div>
+                        {onRevokeUserMailHandle && (
+                          <button
+                            type="button"
+                            disabled={securityActionBusy}
+                            onClick={() =>
+                              onRevokeUserMailHandle(selectedDossierUser, alias.handle)
+                            }
+                            className="px-2 py-0.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-[10px] font-semibold cursor-pointer"
+                          >
+                            {language === 'bn' ? 'বাতিল' : 'Revoke'}
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="bg-slate-950/80 border border-slate-800 p-4 rounded-2xl space-y-3">
               <div className="flex items-center justify-between">

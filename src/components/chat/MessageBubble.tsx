@@ -1,5 +1,6 @@
 import type React from 'react';
 import { CheckCheck, Pause, Play, Phone, Video, PhoneIncoming, PhoneOutgoing, PhoneMissed } from 'lucide-react';
+import { usePlatform } from '../../context/PlatformContext';
 import type { ChatMessage, ChatRoom, DirectoryUser, UserProfile } from '../../types/chat';
 import { isSafeAudioMediaUrl, isSafeImageMediaUrl } from '../../utils/mediaUrl';
 import { DEFAULT_DELETED_AVATAR, generateInitialAvatarDataUrl } from '../../utils/avatarUtils';
@@ -82,6 +83,7 @@ export function MessageBubble({
   onOpenMessageInfo,
   onCallBack,
 }: MessageBubbleProps) {
+  const { features } = usePlatform();
   const readByArr = Array.isArray(msg.readBy) ? msg.readBy : [];
   const detailsMap = msg.seenByDetails || {};
   const seenUidSet = new Set<string>();
@@ -461,14 +463,14 @@ export function MessageBubble({
               <span>
                 <CheckCheck
                   className={`w-3.5 h-3.5 ${
-                    isReadByOther ? 'text-sky-300' : 'text-emerald-200'
+                    features.allowMessageSeenInfo && isReadByOther ? 'text-sky-300' : 'text-emerald-200'
                   }`}
                 />
               </span>
             )}
           </div>
 
-          {msg.reactions && Object.keys(msg.reactions).length > 0 && (
+          {features.allowEmojiReactions && msg.reactions && Object.keys(msg.reactions).length > 0 && (
             <div className="flex flex-wrap gap-1 mt-1.5 -mb-0.5">
               {Object.entries(msg.reactions).map(([emoji, uids]) => (
                 <button
@@ -493,7 +495,11 @@ export function MessageBubble({
           )}
         </div>
 
-        {isMine && !isCallMessage && seenList.length > 0 && (chat.type === 'group' || isLastSeenInDm) && (
+        {features.allowMessageSeenInfo &&
+          isMine &&
+          !isCallMessage &&
+          seenList.length > 0 &&
+          (chat.type === 'group' || isLastSeenInDm) && (
           <div
             onClick={(e) => {
               e.stopPropagation();

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CallSession, UserProfile } from '../types/chat';
 import { useLanguage } from '../context/LanguageContext';
+import { usePlatform } from '../context/PlatformContext';
 import { sounds } from '../utils/audioEffects';
 import { generateInitialAvatarDataUrl } from '../utils/avatarUtils';
 import {
@@ -25,6 +26,7 @@ interface CallModalProps {
 
 export function CallModal({ session, currentUser, onEndCall }: CallModalProps) {
   const { t, language } = useLanguage();
+  const { features } = usePlatform();
   const [duration, setDuration] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
   const [isVideoOff, setIsVideoOff] = useState(session.type === 'audio');
@@ -213,21 +215,30 @@ export function CallModal({ session, currentUser, onEndCall }: CallModalProps) {
   // Ringtone loop while calling/ringing
   useEffect(() => {
     if (callState !== 'calling' && callState !== 'ringing') return;
+    if (!features.allowInAppSounds) return;
     sounds.playCallRingtone();
     const ringInterval = setInterval(() => {
       sounds.playCallRingtone();
     }, 3000);
     return () => clearInterval(ringInterval);
-  }, [callState]);
+  }, [callState, features.allowInAppSounds]);
 
-  // Real call duration timer (strictly only when WebRTC peer is connected)
+  // Real call duration timer + optional max duration enforcement
   useEffect(() => {
     if (callState !== 'connected') return;
+    const maxSecs =
+      features.maxCallDurationMinutes > 0 ? features.maxCallDurationMinutes * 60 : 0;
     const timer = setInterval(() => {
-      setDuration((prev) => prev + 1);
+      setDuration((prev) => {
+        const next = prev + 1;
+        if (maxSecs > 0 && next >= maxSecs) {
+          finishCall('ended', true);
+        }
+        return next;
+      });
     }, 1000);
     return () => clearInterval(timer);
-  }, [callState]);
+  }, [callState, features.maxCallDurationMinutes]);
 
   // Caller initialization + Callee incoming signal watcher
   useEffect(() => {

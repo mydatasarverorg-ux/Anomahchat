@@ -88,9 +88,9 @@ export function ShareLinkModal({
         await navigator.share({
           title:
             tab === 'group' && groupChat
-              ? `${groupChat.name || 'Group'} · Anomah Messenger`
+              ? `${groupChat.name || 'Group'} · Anomah Chat`
               : user?.displayName
-              ? `${user.displayName} · Anomah Messenger`
+              ? `${user.displayName} · Anomah Chat`
               : t('appName'),
           text:
             tab === 'group' && groupChat
@@ -99,8 +99,8 @@ export function ShareLinkModal({
                 : `Tap this link or scan the QR to join "${groupChat.name || 'Group'}":`
               : tab === 'personal'
               ? language === 'bn'
-                ? 'এই লিংকে ক্লিক করে বা QR স্ক্যান করে আনমাহ্ মেসেঞ্জারে আমার সাথে যুক্ত হন:'
-                : 'Tap this link or scan my QR to connect with me on Anomah Messenger:'
+                ? 'এই লিংকে ক্লিক করে বা QR স্ক্যান করে Anomah Chat-এ আমার সাথে যুক্ত হন:'
+                : 'Tap this link or scan my QR to connect with me on Anomah Chat:'
               : t('shareSubtitle'),
           url: activeUrl,
         });

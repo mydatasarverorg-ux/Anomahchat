@@ -103,7 +103,8 @@ service cloud.firestore {
           'phoneHistory', 'lastPhoneChangedAt', 'lastPhoneChangedAtMs', 'phoneChangeCooldownBypass', 'deviceLimits',
           'requireDeviceApproval', 'discoverableByPhone', 'photoURL', 'about', 'username',
           'hasAppLockPin', 'status', 'deleteRequestedAt', 'deleteScheduledAt',
-          'themePreference', 'role', 'isBanned', 'banReason', 'bannedAt',
+          'themePreference', 'customThemeId', 'mailInboxThemeId', 'primaryMailHandle', 'mailAliases', 'featureOverrides',
+          'role', 'isBanned', 'banReason', 'bannedAt',
           'bannedBy', 'bannedUntil', 'bannedUntilMs', 'warningNotice',
           'warningIssuedAt', 'warningDismissed', 'isOnline', 'lastSeen',
           'lastLoginAt', 'lastExitAt', 'totalActiveMinutes', 'dailyActivity', 'createdAt',
@@ -135,6 +136,18 @@ service cloud.firestore {
         && (!('deleteRequestedAt' in data) || data.deleteRequestedAt == null || (data.deleteRequestedAt is string && data.deleteRequestedAt.size() <= 64))
         && (!('deleteScheduledAt' in data) || data.deleteScheduledAt == null || (data.deleteScheduledAt is string && data.deleteScheduledAt.size() <= 64))
         && (!('themePreference' in data) || data.themePreference in ['deep-slate', 'minimal-light', 'telegram-blue'])
+        && (!('customThemeId' in data) || data.customThemeId == null || (data.customThemeId is string && data.customThemeId.size() <= 64))
+        && (!('mailInboxThemeId' in data) || data.mailInboxThemeId == null || (data.mailInboxThemeId is string && data.mailInboxThemeId.size() <= 64))
+        && (!('primaryMailHandle' in data) || (data.primaryMailHandle is string && data.primaryMailHandle.size() <= 32))
+        && (!('mailAliases' in data) || (data.mailAliases is list && data.mailAliases.size() <= 10 && (data.mailAliases.size() == 0 || data.mailAliases[0] is map)))
+        && (!('featureOverrides' in data) || data.featureOverrides == null || (
+          data.featureOverrides is map &&
+          data.featureOverrides.keys().hasOnly(['mailDisabled', 'callsDisabled', 'maxAliasesOverride']) &&
+          (!('mailDisabled' in data.featureOverrides) || data.featureOverrides.mailDisabled is bool) &&
+          (!('callsDisabled' in data.featureOverrides) || data.featureOverrides.callsDisabled is bool) &&
+          (!('maxAliasesOverride' in data.featureOverrides) || data.featureOverrides.maxAliasesOverride == null ||
+            (data.featureOverrides.maxAliasesOverride is number && data.featureOverrides.maxAliasesOverride >= 0 && data.featureOverrides.maxAliasesOverride <= 10))
+        ))
         && (!('role' in data) || data.role in ['admin', 'user'])
         && (!('isBanned' in data) || data.isBanned is bool)
         && (!('banReason' in data) || data.banReason == null || (data.banReason is string && data.banReason.size() <= 500))
@@ -564,10 +577,20 @@ service cloud.firestore {
           'enableMagicLinkLogin', 'enableQrDeviceApproval', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'enableMagicLinkLogin', 'enableQrDeviceApproval', 'updatedAt'
+          'enableMagicLinkLogin', 'enableQrDeviceApproval',
+          'allowNewSignups', 'enableGoogleSignIn', 'enableEmailPasswordSignIn',
+          'enablePwaInstallPrompt', 'maintenanceMode', 'maintenanceMessageEn',
+          'maintenanceMessageBn', 'updatedAt'
         ])
         && data.enableMagicLinkLogin is bool
         && data.enableQrDeviceApproval is bool
+        && (!('allowNewSignups' in data) || data.allowNewSignups is bool)
+        && (!('enableGoogleSignIn' in data) || data.enableGoogleSignIn is bool)
+        && (!('enableEmailPasswordSignIn' in data) || data.enableEmailPasswordSignIn is bool)
+        && (!('enablePwaInstallPrompt' in data) || data.enablePwaInstallPrompt is bool)
+        && (!('maintenanceMode' in data) || data.maintenanceMode is bool)
+        && (!('maintenanceMessageEn' in data) || (data.maintenanceMessageEn is string && data.maintenanceMessageEn.size() <= 500))
+        && (!('maintenanceMessageBn' in data) || (data.maintenanceMessageBn is string && data.maintenanceMessageBn.size() <= 500))
         && data.updatedAt is string && data.updatedAt.size() <= 64;
     }
 
@@ -583,6 +606,281 @@ service cloud.firestore {
         && data.adminLoginMode in ['fast_alert', 'strict_approval']
         && data.updatedAt is string && data.updatedAt.size() <= 64
         && data.updatedBy is string && data.updatedBy.size() <= 150;
+    }
+
+    function isHexColor(val) {
+      return val is string && val.size() <= 9 && val.matches('^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$');
+    }
+
+    function isSafeMediaUrl(val) {
+      return val is string
+        && val.size() <= 250000
+        && (
+          val == '' ||
+          val.matches('^https://.*') ||
+          val.matches('^data:image/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$')
+        );
+    }
+
+    function isValidMailHandleId(handle) {
+      return handle is string
+        && handle.size() >= 3
+        && handle.size() <= 32
+        && handle.matches('^[a-z0-9][a-z0-9._\\-]*[a-z0-9]$');
+    }
+
+    function isReservedMailHandle(handle) {
+      return handle in [
+        'admin', 'administrator', 'support', 'anomah', 'anomahchat',
+        'help', 'helpdesk', 'system', 'noreply', 'no-reply',
+        'official', 'security', 'root', 'staff', 'mod', 'moderator'
+      ];
+    }
+
+    function isValidPlatformFeatureConfig(data) {
+      return data.keys().hasAll(['enableMailSystem', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly([
+          'enableMailSystem', 'enableQrScanner', 'enableProfileShare', 'enableFriendsSystem',
+          'enableSupportDesk', 'enableAboutPage', 'enableManualUpdateCheck', 'enablePwaInstallPrompt',
+          'showGlobalAnnouncements', 'allowUserToUserMail', 'allowMailAliases', 'maxMailAliasesPerUser',
+          'allowPrimaryMailChange', 'allowMailAttachments', 'maxMailAttachmentSizeMb', 'dailyMailSendLimit',
+          'maxMailBodyLength', 'allowMailFromNonFriends', 'mailTrashAutoPurgeDays', 'reservedMailHandles',
+          'allowImageSharing', 'allowVoiceNotes', 'maxVoiceNoteSeconds', 'allowMessageEdit',
+          'messageEditWindowMinutes', 'allowMessageDelete', 'allowDeleteConversation', 'allowMessageReplies',
+          'allowEmojiReactions', 'allowCopyMessageText', 'allowMessageSeenInfo', 'allowInAppSounds',
+          'allowChatFilterTabs', 'maxMessageLength', 'enableAudioCalls', 'enableVideoCalls',
+          'maxCallDurationMinutes', 'allowGroupCreation', 'allowPublicGroups', 'allowGroupJoinRequests',
+          'allowGroupInfoEditing', 'allowGroupAdminManagement', 'maxGroupMembers', 'maxGroupsPerUser',
+          'allowPhoneDiscovery', 'allowUsernameSearch', 'requireFriendshipToChat', 'allowUserBlocking',
+          'maxFriendRequestsPerDay', 'allowNewSignups', 'enableGoogleSignIn', 'enableEmailPasswordSignIn',
+          'allowQuickTapSavedAccounts', 'maxAccountsPerPhone', 'phoneChangeCooldownDays', 'accountDeleteGraceDays',
+          'allowProfileNameEdit', 'allowAvatarUpload', 'allowUsernameChange', 'allowAboutBioEdit',
+          'allowSelfAccountDeletion', 'allowUserReports', 'dailyReportLimit', 'forceAppLockPin',
+          'allowPinDeviceApproval', 'allowThemeSwitching', 'defaultTheme', 'allowLanguageSwitching',
+          'maintenanceMode', 'maintenanceMessageEn', 'maintenanceMessageBn', 'forceMinimumVersionCode',
+          'updatedAt', 'updatedBy'
+        ])
+        && data.enableMailSystem is bool
+        && data.updatedAt is string && data.updatedAt.size() <= 64
+        && data.updatedBy is string && data.updatedBy.size() <= 150
+        && (!('reservedMailHandles' in data) || (data.reservedMailHandles is list && data.reservedMailHandles.size() <= 80 && (data.reservedMailHandles.size() == 0 || data.reservedMailHandles[0] is string)))
+        && (!('defaultTheme' in data) || data.defaultTheme in ['deep-slate', 'minimal-light', 'telegram-blue'])
+        && (!('maintenanceMessageEn' in data) || (data.maintenanceMessageEn is string && data.maintenanceMessageEn.size() <= 500))
+        && (!('maintenanceMessageBn' in data) || (data.maintenanceMessageBn is string && data.maintenanceMessageBn.size() <= 500));
+    }
+
+    function isValidAboutConfig(data) {
+      return data.keys().hasAll([
+          'appName', 'taglineEn', 'taglineBn', 'descriptionEn', 'descriptionBn',
+          'developerName', 'developerCredit', 'contactEmail', 'officialWebsite',
+          'privacySummaryEn', 'privacySummaryBn', 'highlightsEn', 'highlightsBn',
+          'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'appName', 'taglineEn', 'taglineBn', 'descriptionEn', 'descriptionBn',
+          'developerName', 'developerCredit', 'contactEmail', 'officialWebsite',
+          'privacySummaryEn', 'privacySummaryBn', 'highlightsEn', 'highlightsBn',
+          'updatedAt', 'updatedBy'
+        ])
+        && data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 60
+        && data.taglineEn is string && data.taglineEn.size() <= 140
+        && data.taglineBn is string && data.taglineBn.size() <= 140
+        && data.descriptionEn is string && data.descriptionEn.size() <= 1200
+        && data.descriptionBn is string && data.descriptionBn.size() <= 1200
+        && data.developerName is string && data.developerName.size() >= 1 && data.developerName.size() <= 100
+        && data.developerCredit is string && data.developerCredit.size() <= 140
+        && data.contactEmail is string && data.contactEmail.size() <= 150
+        && data.officialWebsite is string && data.officialWebsite.size() <= 500
+        && data.privacySummaryEn is string && data.privacySummaryEn.size() <= 1000
+        && data.privacySummaryBn is string && data.privacySummaryBn.size() <= 1000
+        && data.highlightsEn is list && data.highlightsEn.size() <= 10 && (data.highlightsEn.size() == 0 || data.highlightsEn[0] is string)
+        && data.highlightsBn is list && data.highlightsBn.size() <= 10 && (data.highlightsBn.size() == 0 || data.highlightsBn[0] is string)
+        && data.updatedAt is string && data.updatedAt.size() <= 64
+        && data.updatedBy is string && data.updatedBy.size() <= 150;
+    }
+
+    function isValidCustomTheme(data, themeId) {
+      return data.keys().hasAll([
+          'id', 'name', 'isActive', 'canvasBg', 'panelBg', 'cardBg', 'borderColor',
+          'accentColor', 'outgoingBubbleBg', 'outgoingTextColor', 'incomingBubbleBg',
+          'incomingTextColor', 'textPrimary', 'textMuted', 'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'description', 'isActive', 'canvasBg', 'canvasWallpaperUrl',
+          'panelBg', 'cardBg', 'borderColor', 'accentColor', 'outgoingBubbleBg',
+          'outgoingTextColor', 'incomingBubbleBg', 'incomingTextColor', 'textPrimary',
+          'textMuted', 'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && data.id is string && data.id == themeId && data.id.size() <= 64
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && (!('description' in data) || (data.description is string && data.description.size() <= 160))
+        && data.isActive is bool
+        && isHexColor(data.canvasBg)
+        && (!('canvasWallpaperUrl' in data) || isSafeMediaUrl(data.canvasWallpaperUrl))
+        && isHexColor(data.panelBg)
+        && isHexColor(data.cardBg)
+        && isHexColor(data.borderColor)
+        && isHexColor(data.accentColor)
+        && isHexColor(data.outgoingBubbleBg)
+        && isHexColor(data.outgoingTextColor)
+        && isHexColor(data.incomingBubbleBg)
+        && isHexColor(data.incomingTextColor)
+        && isHexColor(data.textPrimary)
+        && isHexColor(data.textMuted)
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64
+        && data.createdBy is string && data.createdBy.size() <= 150;
+    }
+
+    function isValidMailTemplate(data, tplId) {
+      return data.keys().hasAll([
+          'id', 'name', 'kind', 'isActive', 'headerBg', 'headerTextColor',
+          'canvasBg', 'cardBg', 'accentColor', 'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'description', 'kind', 'isActive', 'headerBg',
+          'headerTextColor', 'canvasBg', 'cardBg', 'accentColor', 'bannerImageUrl',
+          'badgeText', 'headerTitle', 'defaultSubject', 'bodyTemplate', 'footerNote',
+          'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && data.id is string && data.id == tplId && data.id.size() <= 64
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && (!('description' in data) || (data.description is string && data.description.size() <= 160))
+        && data.kind in ['inbox_theme', 'compose_template']
+        && data.isActive is bool
+        && isHexColor(data.headerBg)
+        && isHexColor(data.headerTextColor)
+        && isHexColor(data.canvasBg)
+        && isHexColor(data.cardBg)
+        && isHexColor(data.accentColor)
+        && (!('bannerImageUrl' in data) || isSafeMediaUrl(data.bannerImageUrl))
+        && (!('badgeText' in data) || (data.badgeText is string && data.badgeText.size() <= 40))
+        && (!('headerTitle' in data) || (data.headerTitle is string && data.headerTitle.size() <= 100))
+        && (!('defaultSubject' in data) || (data.defaultSubject is string && data.defaultSubject.size() <= 160))
+        && (!('bodyTemplate' in data) || (data.bodyTemplate is string && data.bodyTemplate.size() <= 3000))
+        && (!('footerNote' in data) || (data.footerNote is string && data.footerNote.size() <= 220))
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64
+        && data.createdBy is string && data.createdBy.size() <= 150;
+    }
+
+    function isValidSupportTicket(data, ticketId) {
+      return data.keys().hasAll([
+          'id', 'senderUid', 'senderName', 'senderEmail', 'recipientAddress',
+          'category', 'subject', 'body', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'senderUid', 'senderName', 'senderEmail', 'senderMailHandle',
+          'senderUsername', 'recipientAddress', 'category', 'subject', 'body',
+          'status', 'adminReply', 'repliedAt', 'repliedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == ticketId && data.id.size() <= 128
+        && data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100
+        && data.senderEmail is string && data.senderEmail.size() <= 150
+        && (!('senderMailHandle' in data) || (data.senderMailHandle is string && data.senderMailHandle.size() <= 50))
+        && (!('senderUsername' in data) || (data.senderUsername is string && data.senderUsername.size() <= 50))
+        && data.recipientAddress == 'support@anomah.me'
+        && data.category in ['bug', 'account', 'safety', 'feedback', 'other']
+        && data.subject is string && data.subject.size() >= 3 && data.subject.size() <= 150
+        && data.body is string && data.body.size() >= 8 && data.body.size() <= 3000
+        && data.status in ['pending', 'in_review', 'resolved', 'dismissed']
+        && (!('adminReply' in data) || (data.adminReply is string && data.adminReply.size() <= 3000))
+        && (!('repliedAt' in data) || (data.repliedAt is string && data.repliedAt.size() <= 64))
+        && (!('repliedBy' in data) || (data.repliedBy is string && data.repliedBy.size() <= 150))
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidMailHandleRecord(data, handle) {
+      return data.keys().hasAll([
+          'handle', 'address', 'ownerUid', 'ownerName', 'isPrimary', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'handle', 'address', 'ownerUid', 'ownerName', 'ownerPhoto',
+          'isPrimary', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.handle is string && data.handle == handle && isValidMailHandleId(data.handle)
+        && data.address is string && data.address == (handle + '@anomah.me') && data.address.size() <= 64
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100
+        && (!('ownerPhoto' in data) || (data.ownerPhoto is string && data.ownerPhoto.size() <= 25000))
+        && data.isPrimary is bool
+        && data.active is bool
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidAnomahMail(data, mailId) {
+      return data.keys().hasAll([
+          'id', 'senderUid', 'senderName', 'senderHandle', 'senderAddress',
+          'recipientUid', 'recipientName', 'recipientHandle', 'recipientAddress',
+          'participantIds', 'subject', 'body', 'category', 'readByRecipient',
+          'starredBy', 'trashedBy', 'deletedBy', 'replyCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'senderUid', 'senderName', 'senderPhoto', 'senderHandle', 'senderAddress',
+          'recipientUid', 'recipientName', 'recipientPhoto', 'recipientHandle', 'recipientAddress',
+          'participantIds', 'subject', 'body', 'category', 'templateId', 'templateSnapshot',
+          'attachmentUrl', 'attachmentName', 'readByRecipient', 'readAt', 'starredBy',
+          'trashedBy', 'deletedBy', 'replyCount', 'lastReplyAt', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == mailId && data.id.size() <= 128
+        && data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100
+        && (!('senderPhoto' in data) || (data.senderPhoto is string && data.senderPhoto.size() <= 25000))
+        && data.senderHandle is string && isValidMailHandleId(data.senderHandle)
+        && data.senderAddress is string && data.senderAddress == (data.senderHandle + '@anomah.me')
+        && data.recipientUid is string && data.recipientUid.size() >= 1 && data.recipientUid.size() <= 128
+        && data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 100
+        && (!('recipientPhoto' in data) || (data.recipientPhoto is string && data.recipientPhoto.size() <= 25000))
+        && data.recipientHandle is string && isValidMailHandleId(data.recipientHandle)
+        && data.recipientAddress is string && data.recipientAddress == (data.recipientHandle + '@anomah.me')
+        && data.participantIds is list && data.participantIds.size() == 2
+        && data.participantIds[0] == data.senderUid && data.participantIds[1] == data.recipientUid
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 180
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 20000
+        && data.category in ['personal', 'official', 'work', 'important']
+        && (!('templateId' in data) || (data.templateId is string && data.templateId.size() <= 64))
+        && (!('templateSnapshot' in data) || (
+          data.templateSnapshot is map &&
+          data.templateSnapshot.keys().hasAll(['name', 'headerBg', 'headerTextColor', 'cardBg', 'accentColor']) &&
+          data.templateSnapshot.keys().hasOnly(['name', 'headerBg', 'headerTextColor', 'cardBg', 'accentColor', 'badgeText', 'headerTitle', 'footerNote']) &&
+          data.templateSnapshot.name is string && data.templateSnapshot.name.size() <= 60 &&
+          isHexColor(data.templateSnapshot.headerBg) &&
+          isHexColor(data.templateSnapshot.headerTextColor) &&
+          isHexColor(data.templateSnapshot.cardBg) &&
+          isHexColor(data.templateSnapshot.accentColor)
+        ))
+        && (!('attachmentUrl' in data) || isSafeMediaUrl(data.attachmentUrl))
+        && (!('attachmentName' in data) || (data.attachmentName is string && data.attachmentName.size() <= 120))
+        && data.readByRecipient is bool
+        && (!('readAt' in data) || (data.readAt is string && data.readAt.size() <= 64))
+        && data.starredBy is list && data.starredBy.size() <= 2 && (data.starredBy.size() == 0 || data.starredBy[0] is string)
+        && data.trashedBy is list && data.trashedBy.size() <= 2 && (data.trashedBy.size() == 0 || data.trashedBy[0] is string)
+        && data.deletedBy is list && data.deletedBy.size() <= 2 && (data.deletedBy.size() == 0 || data.deletedBy[0] is string)
+        && data.replyCount is number && data.replyCount >= 0 && data.replyCount <= 500
+        && (!('lastReplyAt' in data) || (data.lastReplyAt is string && data.lastReplyAt.size() <= 64))
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidMailReply(data, mailId, replyId) {
+      return data.keys().hasAll(['id', 'mailId', 'senderUid', 'senderName', 'senderAddress', 'body', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'mailId', 'senderUid', 'senderName', 'senderPhoto',
+          'senderAddress', 'body', 'attachmentUrl', 'attachmentName', 'createdAt'
+        ])
+        && data.id is string && data.id == replyId && data.id.size() <= 128
+        && data.mailId is string && data.mailId == mailId && data.mailId.size() <= 128
+        && data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100
+        && (!('senderPhoto' in data) || (data.senderPhoto is string && data.senderPhoto.size() <= 25000))
+        && data.senderAddress is string && data.senderAddress.size() <= 64
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 20000
+        && (!('attachmentUrl' in data) || isSafeMediaUrl(data.attachmentUrl))
+        && (!('attachmentName' in data) || (data.attachmentName is string && data.attachmentName.size() <= 120))
+        && data.createdAt is string && data.createdAt.size() <= 64;
     }
 
     // 1. Private User Accounts (PII, moderation state, activity stats)
@@ -602,7 +900,8 @@ service cloud.firestore {
               'displayName', 'about', 'photoURL', 'username', 'email',
               'phoneNumber', 'initialPhoneNumber', 'initialPhoneSetAt',
               'phoneHistory', 'lastPhoneChangedAt', 'lastPhoneChangedAtMs', 'phoneChangeCooldownBypass',
-              'discoverableByPhone', 'themePreference', 'isOnline', 'lastSeen',
+              'discoverableByPhone', 'themePreference', 'customThemeId', 'mailInboxThemeId',
+              'isOnline', 'lastSeen',
               'secretPin', 'pinFailedAttempts', 'pinLockedUntil'
             ]) &&
             !('secretPin' in incoming()) &&
@@ -635,9 +934,13 @@ service cloud.firestore {
               )
             )
           ) ||
-          // Action 3: Toggle Quick App-Lock PIN flag or Optional New-Device 2FA flag
+          // Action 3: Toggle Quick App-Lock PIN flag, Optional New-Device 2FA flag, or Mail Handles/Themes
           incoming().diff(existing()).affectedKeys().hasOnly(['hasAppLockPin']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['requireDeviceApproval']) ||
+          (isCallerNotBanned() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['primaryMailHandle', 'mailAliases']) &&
+            (!('primaryMailHandle' in incoming().diff(existing()).affectedKeys()) ||
+              (incoming().primaryMailHandle is string && incoming().primaryMailHandle.size() >= 3 && !isReservedMailHandle(incoming().primaryMailHandle)))) ||
           // Action 4: Acknowledge official warning
           (incoming().diff(existing()).affectedKeys().hasOnly(['warningDismissed']) && incoming().warningDismissed == true) ||
           // Action 5: Schedule 15-day deletion or restore account
@@ -1313,21 +1616,154 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(updateId);
     }
 
-    // 8A. Global Security & Public Auth Feature Flags
-    // 'public_flags' holds ONLY non-PII booleans for pre-login screen; 'security' requires auth; 'admin_security' is Super Admin only
+    // 8A. Global Security, Feature Controls, About Info & Public Auth Feature Flags
     match /app_settings/{settingId} {
       allow get: if isValidId(settingId) && (
         settingId == 'public_flags' ||
         isAdmin() ||
-        (isSignedIn() && settingId == 'security')
+        (isSignedIn() && settingId in ['security', 'platform_controls', 'about_info'])
       );
       allow list: if isAdmin();
       allow create, update: if isAdmin() && isValidId(settingId) && (
         (settingId == 'security' && isValidSecuritySettings(incoming())) ||
         (settingId == 'admin_security' && isValidAdminSecuritySettings(incoming())) ||
-        (settingId == 'public_flags' && isValidPublicAuthFlags(incoming()))
+        (settingId == 'public_flags' && isValidPublicAuthFlags(incoming())) ||
+        (settingId == 'platform_controls' && isValidPlatformFeatureConfig(incoming())) ||
+        (settingId == 'about_info' && isValidAboutConfig(incoming()))
       );
       allow delete: if isAdmin() && isValidId(settingId);
+    }
+
+    // 8B. Admin Custom Chat Themes & Mail Templates (Strictly hex/URL validated; active visible to signed-in users)
+    match /custom_themes/{themeId} {
+      allow get: if isValidId(themeId) && (isAdmin() || (isSignedIn() && existing().isActive == true));
+      allow list: if isAdmin() || (isSignedIn() && existing().isActive == true);
+      allow create: if isAdmin() && isValidId(themeId) && isValidCustomTheme(incoming(), themeId);
+      allow update: if isAdmin() && isValidId(themeId) && isValidCustomTheme(incoming(), themeId)
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(themeId);
+    }
+
+    match /mail_templates/{templateId} {
+      allow get: if isValidId(templateId) && (isAdmin() || (isSignedIn() && existing().isActive == true));
+      allow list: if isAdmin() || (isSignedIn() && existing().isActive == true);
+      allow create: if isAdmin() && isValidId(templateId) && isValidMailTemplate(incoming(), templateId);
+      allow update: if isAdmin() && isValidId(templateId) && isValidMailTemplate(incoming(), templateId)
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(templateId);
+    }
+
+    // 8C. Dedicated In-App Support Desk (support@anomah.me)
+    match /support_tickets/{ticketId} {
+      allow get: if isValidId(ticketId) && (isAdmin() || (isSignedIn() && existing().senderUid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && existing().senderUid == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(ticketId) && isValidSupportTicket(incoming(), ticketId)
+        && incoming().senderUid == request.auth.uid
+        && incoming().status == 'pending'
+        && !('adminReply' in incoming())
+        && !('repliedAt' in incoming())
+        && !('repliedBy' in incoming());
+      allow update: if isAdmin() && isValidId(ticketId) && isValidSupportTicket(incoming(), ticketId)
+        && incoming().id == existing().id
+        && incoming().senderUid == existing().senderUid
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(ticketId);
+    }
+
+    // 8D. Isolated @anomah.me Mail Handle & Alias Registry (supports dots, underscores, hyphens)
+    match /mail_handles/{handle} {
+      allow get: if isValidMailHandleId(handle) && (
+        isAdmin() ||
+        (isSignedIn() && (resource == null || existing().ownerUid == request.auth.uid || existing().active == true))
+      );
+      allow list: if isAdmin() || (isSignedIn() && existing().active == true);
+      allow create: if isSignedIn() && isValidMailHandleId(handle) && isValidMailHandleRecord(incoming(), handle) && (
+        isAdmin() ||
+        (isCallerNotBanned()
+          && !isReservedMailHandle(handle)
+          && incoming().ownerUid == request.auth.uid
+          && incoming().active == true)
+      );
+      allow update: if isSignedIn() && isValidMailHandleId(handle) && isValidMailHandleRecord(incoming(), handle)
+        && incoming().handle == existing().handle
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin() ||
+          (isCallerNotBanned()
+            && existing().ownerUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['active', 'isPrimary', 'ownerName', 'ownerPhoto', 'updatedAt']))
+        );
+      allow delete: if isValidMailHandleId(handle) && (
+        isAdmin() ||
+        (isSignedIn() && existing().ownerUid == request.auth.uid)
+      );
+    }
+
+    // 8E. Isolated @anomah.me User-to-User Mail & Replies
+    match /mails/{mailId} {
+      allow get: if isValidId(mailId) && (
+        isAdmin() ||
+        (isSignedIn() && request.auth.uid in existing().participantIds)
+      );
+      allow list: if isAdmin() || (
+        isSignedIn() &&
+        (request.auth.uid in existing().participantIds || existing().senderUid == request.auth.uid)
+      );
+      allow create: if isValidId(mailId) && isValidAnomahMail(incoming(), mailId) && (
+        isAdmin() ||
+        (isSignedIn()
+          && isCallerNotBanned()
+          && incoming().senderUid == request.auth.uid
+          && incoming().recipientUid != request.auth.uid
+          && incoming().replyCount == 0
+          && incoming().readByRecipient == false
+          && incoming().starredBy.size() == 0
+          && incoming().trashedBy.size() == 0
+          && incoming().deletedBy.size() == 0
+          && exists(/databases/$(database)/documents/mail_handles/$(incoming().recipientHandle))
+          && get(/databases/$(database)/documents/mail_handles/$(incoming().recipientHandle)).data.active == true
+          && get(/databases/$(database)/documents/mail_handles/$(incoming().recipientHandle)).data.ownerUid == incoming().recipientUid)
+      );
+      allow update: if isSignedIn() && isValidId(mailId) && isValidAnomahMail(incoming(), mailId) && (
+        isAdmin() ||
+        (request.auth.uid in existing().participantIds
+          && incoming().id == existing().id
+          && incoming().senderUid == existing().senderUid
+          && incoming().recipientUid == existing().recipientUid
+          && incoming().participantIds == existing().participantIds
+          && incoming().subject == existing().subject
+          && incoming().body == existing().body
+          && incoming().createdAt == existing().createdAt
+          && (
+            (isCallerNotBanned()
+              && incoming().diff(existing()).affectedKeys().hasOnly(['replyCount', 'lastReplyAt', 'updatedAt', 'readByRecipient'])
+              && incoming().replyCount == existing().replyCount + 1) ||
+            (request.auth.uid == existing().recipientUid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['readByRecipient', 'readAt'])
+              && incoming().readByRecipient == true) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['starredBy']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['trashedBy', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['deletedBy', 'trashedBy', 'updatedAt'])
+          ))
+      );
+      allow delete: if isValidId(mailId) && isAdmin();
+
+      match /replies/{replyId} {
+        allow get, list: if isValidId(mailId) && (
+          isAdmin() ||
+          (isSignedIn() && request.auth.uid in get(/databases/$(database)/documents/mails/$(mailId)).data.participantIds)
+        );
+        allow create: if isValidId(mailId) && isValidId(replyId) && isValidMailReply(incoming(), mailId, replyId) && (
+          isAdmin() ||
+          (isSignedIn()
+            && isCallerNotBanned()
+            && incoming().senderUid == request.auth.uid
+            && request.auth.uid in get(/databases/$(database)/documents/mails/$(mailId)).data.participantIds)
+        );
+        allow update: if isAdmin() && isValidId(mailId) && isValidId(replyId) && isValidMailReply(incoming(), mailId, replyId);
+        allow delete: if isAdmin() && isValidId(mailId) && isValidId(replyId);
+      }
     }
 
     // 9. Connection verification probe

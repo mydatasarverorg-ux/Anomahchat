@@ -17,13 +17,14 @@ export default defineConfig(() => {
           'pwa-192x192.png',
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
+          'anomah-logo.png',
         ],
         manifest: {
           id: './',
           name: 'Anomah Chat - Global Messenger',
           short_name: 'Anomah',
           description:
-            'Anomah Chat: A global real-time messaging app built by Mahi Muhtasim. Version: Mahi A16.',
+            'Anomah Chat: A global real-time messaging app built by Mahi Muhtasim. Version: v1.0.17.',
           theme_color: '#0b1120',
           background_color: '#0b1120',
           display: 'standalone',

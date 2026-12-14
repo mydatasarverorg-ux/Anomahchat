@@ -3,11 +3,14 @@ import {
   Flag,
   HardDrive,
   KeyRound,
+  LifeBuoy,
   MessageSquare,
+  Palette,
   Radio,
   Rocket,
   Shield,
   ShieldCheck,
+  Sliders,
   Sparkles,
   Users,
   X,
@@ -22,7 +25,10 @@ export type AdminTabId =
   | 'chat_audit'
   | 'backup'
   | 'recovery'
+  | 'support'
   | 'reports'
+  | 'feature_controls'
+  | 'design_about'
   | 'announcements'
   | 'logs'
   | 'updates';
@@ -35,6 +41,7 @@ interface AdminSidebarProps {
   totalUsersCount: number;
   totalChatsCount: number;
   pendingRecoveryCount: number;
+  pendingSupportCount?: number;
   pendingReportsCount: number;
   mobileOpen: boolean;
   onCloseMobile: () => void;
@@ -48,6 +55,7 @@ export function AdminSidebar({
   totalUsersCount,
   totalChatsCount,
   pendingRecoveryCount,
+  pendingSupportCount = 0,
   pendingReportsCount,
   mobileOpen,
   onCloseMobile,
@@ -93,6 +101,13 @@ export function AdminSidebar({
           count: totalUsersCount,
         },
         {
+          id: 'support',
+          label: bn ? 'সাপোর্ট ইনবক্স' : 'Support Inbox',
+          icon: LifeBuoy,
+          count: pendingSupportCount,
+          alert: pendingSupportCount > 0,
+        },
+        {
           id: 'recovery',
           label: t('adminTabRecovery'),
           icon: KeyRound,
@@ -109,6 +124,16 @@ export function AdminSidebar({
     {
       title: bn ? 'প্ল্যাটফর্ম' : 'Platform',
       items: [
+        {
+          id: 'feature_controls',
+          label: bn ? 'ফিচার কন্ট্রোল' : 'Feature Controls',
+          icon: Sliders,
+        },
+        {
+          id: 'design_about',
+          label: bn ? 'থিম ও About' : 'Themes & About',
+          icon: Palette,
+        },
         { id: 'announcements', label: t('adminTabAnnouncements'), icon: Radio },
         {
           id: 'backup',

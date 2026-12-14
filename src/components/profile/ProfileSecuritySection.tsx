@@ -12,6 +12,7 @@ import {
 import type { User as FirebaseUser } from 'firebase/auth';
 import type { UserProfile } from '../../types/chat';
 import type { PhoneSlotStatus } from '../../services/phoneRegistryService';
+import { usePlatform } from '../../context/PlatformContext';
 
 interface ProfileSecuritySectionProps {
   language: 'en' | 'bn';
@@ -90,6 +91,7 @@ export function ProfileSecuritySection({
   onSendResetEmail,
   onResendVerification,
 }: ProfileSecuritySectionProps) {
+  const { features } = usePlatform();
   const bn = language === 'bn';
   const passwordsMatch =
     confirmPassword.length > 0 && newPassword === confirmPassword;
@@ -158,8 +160,8 @@ export function ProfileSecuritySection({
 
             <p className="text-[11px] text-slate-400 leading-relaxed">
               {bn
-                ? 'ব্যক্তিগত ও প্রোফাইলে অপ্রদর্শিত · প্রতি নম্বরে সর্বোচ্চ ৩টি অ্যাকাউন্ট।'
-                : 'Private & hidden from your profile · Maximum 3 accounts per number.'}
+                ? `ব্যক্তিগত ও প্রোফাইলে অপ্রদর্শিত · প্রতি নম্বরে সর্বোচ্চ ${features.maxAccountsPerPhone}টি অ্যাকাউন্ট।`
+                : `Private & hidden from your profile · Maximum ${features.maxAccountsPerPhone} accounts per number.`}
             </p>
 
             {user?.initialPhoneNumber &&
@@ -179,42 +181,44 @@ export function ProfileSecuritySection({
                 <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                 <span>
                   {bn
-                    ? `নম্বর পরিবর্তনের ৩০-দিনের নিরাপত্তা কুলডাউন সক্রিয় (${cooldownInfo} দিন বাকি)।`
-                    : `30-day number change cooldown active (${cooldownInfo} day(s) left).`}
+                    ? `নম্বর পরিবর্তনের ${features.phoneChangeCooldownDays}-দিনের নিরাপত্তা কুলডাউন সক্রিয় (${cooldownInfo} দিন বাকি)।`
+                    : `${features.phoneChangeCooldownDays}-day number change cooldown active (${cooldownInfo} day(s) left).`}
                 </span>
               </div>
             )}
           </div>
 
-          <div className="p-4 sm:px-5 flex items-center justify-between gap-4">
-            <div className="min-w-0">
-              <div className="text-[13px] font-semibold text-white">
-                {bn
-                  ? 'সঠিক মোবাইল নম্বর দিয়ে বন্ধুদের খুঁজতে দিন'
-                  : 'Allow friends to find me by exact mobile number'}
+          {features.allowPhoneDiscovery && (
+            <div className="p-4 sm:px-5 flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <div className="text-[13px] font-semibold text-white">
+                  {bn
+                    ? 'সঠিক মোবাইল নম্বর দিয়ে বন্ধুদের খুঁজতে দিন'
+                    : 'Allow friends to find me by exact mobile number'}
+                </div>
+                <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
+                  {bn
+                    ? 'শুধুমাত্র যাদের কাছে আপনার সম্পূর্ণ নম্বর আছে, তারাই আপনাকে খুঁজে পাবেন।'
+                    : 'Only friends who already have your exact number can search for you.'}
+                </p>
               </div>
-              <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
-                {bn
-                  ? 'শুধুমাত্র যাদের কাছে আপনার সম্পূর্ণ নম্বর আছে, তারাই আপনাকে খুঁজে পাবেন।'
-                  : 'Only friends who already have your exact number can search for you.'}
-              </p>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={discoverableByPhone}
-              onClick={() => setDiscoverableByPhone((prev) => !prev)}
-              className={`w-11 h-6 rounded-full transition relative shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50 ${
-                discoverableByPhone ? 'bg-emerald-500' : 'bg-slate-700'
-              }`}
-            >
-              <span
-                className={`block w-4 h-4 bg-white rounded-full shadow transition-transform ${
-                  discoverableByPhone ? 'translate-x-6' : 'translate-x-1'
+              <button
+                type="button"
+                role="switch"
+                aria-checked={discoverableByPhone}
+                onClick={() => setDiscoverableByPhone((prev) => !prev)}
+                className={`w-11 h-6 rounded-full transition relative shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50 ${
+                  discoverableByPhone ? 'bg-emerald-500' : 'bg-slate-700'
                 }`}
-              />
-            </button>
-          </div>
+              >
+                <span
+                  className={`block w-4 h-4 bg-white rounded-full shadow transition-transform ${
+                    discoverableByPhone ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+          )}
 
           <div className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3">
             <span className="text-[11px] text-slate-400">
@@ -289,39 +293,41 @@ export function ProfileSecuritySection({
             )}
           </div>
 
-          <div className="p-4 sm:px-5 flex items-center justify-between gap-4">
-            <div className="flex items-start gap-3.5 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center text-emerald-400 shrink-0 mt-0.5">
-                <Smartphone className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-[13px] font-semibold text-white">
-                  {bn ? 'এই ডিভাইসে আমার অ্যাকাউন্ট মনে রাখুন' : 'Remember me on this device'}
+          {features.allowQuickTapSavedAccounts && (
+            <div className="p-4 sm:px-5 flex items-center justify-between gap-4">
+              <div className="flex items-start gap-3.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center text-emerald-400 shrink-0 mt-0.5">
+                  <Smartphone className="w-4 h-4" />
                 </div>
-                <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
-                  {bn
-                    ? 'সাইন-আউটের পর লগইন স্ক্রিনে দ্রুত প্রবেশের জন্য আপনার প্রোফাইল কার্ড দেখাবে (পাসওয়ার্ড কখনো সংরক্ষণ হয় না)।'
-                    : 'Keep a quick sign-in profile card on the login screen after signing out. Passwords are never saved.'}
-                </p>
+                <div className="min-w-0">
+                  <div className="text-[13px] font-semibold text-white">
+                    {bn ? 'এই ডিভাইসে আমার অ্যাকাউন্ট মনে রাখুন' : 'Remember me on this device'}
+                  </div>
+                  <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
+                    {bn
+                      ? 'সাইন-আউটের পর লগইন স্ক্রিনে দ্রুত প্রবেশের জন্য আপনার প্রোফাইল কার্ড দেখাবে (পাসওয়ার্ড কখনো সংরক্ষণ হয় না)।'
+                      : 'Keep a quick sign-in profile card on the login screen after signing out. Passwords are never saved.'}
+                  </p>
+                </div>
               </div>
-            </div>
 
-            <button
-              type="button"
-              role="switch"
-              aria-checked={savedOnDevice}
-              onClick={onToggleSavedOnDevice}
-              className={`w-11 h-6 rounded-full transition relative shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50 ${
-                savedOnDevice ? 'bg-emerald-500' : 'bg-slate-700'
-              }`}
-            >
-              <span
-                className={`block w-4 h-4 bg-white rounded-full shadow transition-transform ${
-                  savedOnDevice ? 'translate-x-6' : 'translate-x-1'
+              <button
+                type="button"
+                role="switch"
+                aria-checked={savedOnDevice}
+                onClick={onToggleSavedOnDevice}
+                className={`w-11 h-6 rounded-full transition relative shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50 ${
+                  savedOnDevice ? 'bg-emerald-500' : 'bg-slate-700'
                 }`}
-              />
-            </button>
-          </div>
+              >
+                <span
+                  className={`block w-4 h-4 bg-white rounded-full shadow transition-transform ${
+                    savedOnDevice ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -381,7 +387,7 @@ export function ProfileSecuritySection({
             <p className="text-[11px] text-slate-400 leading-relaxed">
               {bn
                 ? 'অ্যাপ খুললে ৪-৬ ডিজিটের পিন দিয়ে ১ ক্লিকে আনলক হবে।'
-                : 'Unlock messenger in 1 tap with a 4-6 digit PIN.'}
+                : 'Unlock app in 1 tap with a 4-6 digit PIN.'}
             </p>
           </div>
 
@@ -398,14 +404,16 @@ export function ProfileSecuritySection({
                     <span>{bn ? 'এখনই লক করুন' : 'Lock Now'}</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={onRemoveAppLock}
-                    disabled={saving}
-                    className="px-3.5 py-2 bg-rose-950/40 hover:bg-rose-900/50 text-rose-300 border border-rose-500/30 rounded-xl text-xs font-medium cursor-pointer transition whitespace-nowrap shrink-0 disabled:opacity-50"
-                  >
-                    {bn ? 'পিন বন্ধ করুন' : 'Remove PIN'}
-                  </button>
+                  {!features.forceAppLockPin && (
+                    <button
+                      type="button"
+                      onClick={onRemoveAppLock}
+                      disabled={saving}
+                      className="px-3.5 py-2 bg-rose-950/40 hover:bg-rose-900/50 text-rose-300 border border-rose-500/30 rounded-xl text-xs font-medium cursor-pointer transition whitespace-nowrap shrink-0 disabled:opacity-50"
+                    >
+                      {bn ? 'পিন বন্ধ করুন' : 'Remove PIN'}
+                    </button>
+                  )}
                 </>
               )}
             </div>

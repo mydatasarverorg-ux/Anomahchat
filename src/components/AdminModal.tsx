@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
-import { collection, onSnapshot } from 'firebase/firestore';
+import { collection, deleteField, doc, onSnapshot, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { usePlatform } from '../context/PlatformContext';
 import { useModalHistory } from '../hooks/useModalHistory';
 import {
   banUser,
@@ -34,7 +35,10 @@ import {
   doPhonesMatch,
   extractReadableFirestoreError,
   stampReportTargetSnapshot,
+  logAdminAction,
 } from '../services/adminService';
+import { subscribeToAllSupportTickets } from '../services/supportService';
+import { revokeMailHandleByAdmin } from '../services/mailService';
 import { hashPhoneForRegistry } from '../utils/phoneUtils';
 import { finalizeExpiredAccountDeletion } from '../services/chatService';
 import { isUserAccountDeleted } from '../utils/avatarUtils';
@@ -80,6 +84,8 @@ import type {
   ChatRoom,
   ChatMessage,
   NewDeviceApprovalMode,
+  SupportTicket,
+  UserFeatureOverrides,
 } from '../types/chat';
 import {
   Shield,
@@ -100,6 +106,9 @@ import { AdminAnnouncementsTab } from './admin/AdminAnnouncementsTab';
 import { AdminReleaseTab } from './admin/AdminReleaseTab';
 import { AdminLogsTab } from './admin/AdminLogsTab';
 import { AdminBackupTab } from './admin/AdminBackupTab';
+import { AdminSupportTab } from './admin/AdminSupportTab';
+import { AdminFeatureControlsTab } from './admin/AdminFeatureControlsTab';
+import { AdminDesignAboutTab } from './admin/AdminDesignAboutTab';
 import { AdminModals } from './admin/AdminModals';
 
 interface AdminModalProps {
@@ -110,6 +119,7 @@ interface AdminModalProps {
 export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
   const { user, isVerifiedSuperAdmin } = useAuth();
   const { t, language } = useLanguage();
+  const { rawFeatures, aboutConfig, customThemes, mailTemplates } = usePlatform();
 
   const [activeTab, setActiveTab] = useState<AdminTabId>('overview');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -219,6 +229,7 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
   const [publishingAnn, setPublishingAnn] = useState(false);
 
   const [logs, setLogs] = useState<AdminAuditLog[]>([]);
+  const [supportTickets, setSupportTickets] = useState<SupportTicket[]>([]);
 
   const [banTarget, setBanTarget] = useState<UserProfile | null>(null);
   const [banReason, setBanReason] = useState('');
@@ -420,6 +431,7 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
   useEffect(() => subscribeToReports((data) => setReports(data)), []);
   useEffect(() => subscribeToAnnouncements(false, (data) => setAnnouncements(data)), []);
   useEffect(() => subscribeToAdminLogs((data) => setLogs(data)), []);
+  useEffect(() => subscribeToAllSupportTickets((data) => setSupportTickets(data)), []);
 
   useEffect(() => {
     return subscribeToLatestRelease((rel) => {
@@ -719,6 +731,60 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
     }
   };
 
+  const handleUpdateUserFeatureOverrides = async (
+    targetUser: UserProfile,
+    overrides: UserFeatureOverrides | null
+  ) => {
+    if (!user?.email) return;
+    setSecurityActionBusy(true);
+    setActionErrorMsg(null);
+    try {
+      await updateDoc(doc(db, 'users', targetUser.userId), {
+        featureOverrides: overrides ?? deleteField(),
+      });
+      await logAdminAction(
+        'update_user_overrides',
+        overrides
+          ? `Updated per-user overrides for ${targetUser.displayName}`
+          : `Reset per-user overrides for ${targetUser.displayName} to global defaults`,
+        user.email,
+        targetUser.userId,
+        targetUser.displayName
+      );
+      showSuccessBanner(
+        overrides
+          ? language === 'bn'
+            ? `${targetUser.displayName}-এর ব্যক্তিগত ফিচার সীমা আপডেট হয়েছে।`
+            : `Updated feature overrides for ${targetUser.displayName}.`
+          : language === 'bn'
+          ? `${targetUser.displayName}-এর ফিচার সীমা ডিফল্টে রিসেট হয়েছে।`
+          : `Reset feature overrides for ${targetUser.displayName}.`
+      );
+    } catch (err) {
+      setActionErrorMsg(extractReadableError(err, 'Failed to update user feature overrides.'));
+    } finally {
+      setSecurityActionBusy(false);
+    }
+  };
+
+  const handleRevokeUserMailHandle = async (targetUser: UserProfile, handle: string) => {
+    if (!user?.email) return;
+    setSecurityActionBusy(true);
+    setActionErrorMsg(null);
+    try {
+      await revokeMailHandleByAdmin(targetUser, handle, user.email);
+      showSuccessBanner(
+        language === 'bn'
+          ? `${handle}@anomah.me এড্রেসটি বাতিল করা হয়েছে।`
+          : `Revoked ${handle}@anomah.me successfully.`
+      );
+    } catch (err) {
+      setActionErrorMsg(extractReadableError(err, 'Failed to revoke mail handle.'));
+    } finally {
+      setSecurityActionBusy(false);
+    }
+  };
+
   const handlePublishRelease = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!releaseVersionName.trim() || !releaseVersionCode || !releaseApkUrl.trim() || !user) return;
@@ -1001,6 +1067,9 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
   const bannedUsersCount = activeUsersList.filter((u) => u.isBanned).length;
   const pendingReportsCount = reports.filter((r) => r.status === 'pending').length;
   const pendingRecoveryCount = recoveryRequests.filter((r) => r.status === 'pending').length;
+  const pendingSupportCount = supportTickets.filter(
+    (s) => s.status === 'pending' || s.status === 'in_review'
+  ).length;
   const totalChatsCount = allChats.length;
 
   const safeEnterGhostMode = onEnterGhostMode
@@ -1183,9 +1252,21 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
       group: language === 'bn' ? 'ইউজার ও সুরক্ষা' : 'Users & Safety',
       label: t('adminTabRecovery'),
     },
+    support: {
+      group: language === 'bn' ? 'ইউজার ও সুরক্ষা' : 'Users & Safety',
+      label: language === 'bn' ? 'সাপোর্ট ইনবক্স' : 'Support Inbox',
+    },
     security_policy: {
       group: language === 'bn' ? 'ইউজার ও সুরক্ষা' : 'Users & Safety',
       label: language === 'bn' ? 'সিকিউরিটি নীতি' : 'Security Policy',
+    },
+    feature_controls: {
+      group: language === 'bn' ? 'প্ল্যাটফর্ম' : 'Platform',
+      label: language === 'bn' ? 'ফিচার কন্ট্রোল' : 'Feature Controls',
+    },
+    design_about: {
+      group: language === 'bn' ? 'প্ল্যাটফর্ম' : 'Platform',
+      label: language === 'bn' ? 'থিম ও About' : 'Themes & About',
     },
     announcements: {
       group: language === 'bn' ? 'প্ল্যাটফর্ম' : 'Platform',
@@ -1295,6 +1376,7 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
             totalUsersCount={totalUsersCount}
             totalChatsCount={totalChatsCount}
             pendingRecoveryCount={pendingRecoveryCount}
+            pendingSupportCount={pendingSupportCount}
             pendingReportsCount={pendingReportsCount}
             mobileOpen={mobileSidebarOpen}
             onCloseMobile={() => setMobileSidebarOpen(false)}
@@ -1615,6 +1697,30 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
             />
           )}
 
+          {activeTab === 'support' && (
+            <AdminSupportTab
+              language={language}
+              adminEmail={user?.email || SUPER_ADMIN_EMAIL}
+              tickets={supportTickets}
+            />
+          )}
+
+          {activeTab === 'feature_controls' && (
+            <AdminFeatureControlsTab
+              language={language}
+              currentConfig={rawFeatures}
+            />
+          )}
+
+          {activeTab === 'design_about' && (
+            <AdminDesignAboutTab
+              language={language}
+              aboutConfig={aboutConfig}
+              customThemes={customThemes}
+              mailTemplates={mailTemplates}
+            />
+          )}
+
           {activeTab === 'logs' && <AdminLogsTab t={t} logs={logs} />}
           </div>
         </div>
@@ -1649,6 +1755,8 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
         onAdminForceLogoutDevice={handleAdminForceLogoutDevice}
         onAdminApproveDevice={handleAdminApproveDevice}
         onAdminDeleteDevice={handleAdminDeleteDevice}
+        onUpdateUserFeatureOverrides={handleUpdateUserFeatureOverrides}
+        onRevokeUserMailHandle={handleRevokeUserMailHandle}
         selectedRecovery={selectedRecovery}
         onCloseRecovery={() => setSelectedRecovery(null)}
         recoveryAdminNotes={recoveryAdminNotes}

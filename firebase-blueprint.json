@@ -103,6 +103,29 @@
           "description": "Selected UI theme preference",
           "enum": ["deep-slate", "minimal-light", "telegram-blue"]
         },
+        "customThemeId": {
+          "type": "string",
+          "description": "Optional active custom theme ID selected by user",
+          "maxLength": 64
+        },
+        "mailInboxThemeId": {
+          "type": "string",
+          "description": "Optional active mail inbox theme template ID selected by user",
+          "maxLength": 64
+        },
+        "primaryMailHandle": {
+          "type": "string",
+          "description": "Isolated primary @anomah.me local-part handle independent of chat username and login email",
+          "maxLength": 32
+        },
+        "mailAliases": {
+          "type": "array",
+          "description": "Privacy @anomah.me alias handles owned by this account"
+        },
+        "featureOverrides": {
+          "type": "object",
+          "description": "Super Admin-managed per-user feature toggles and alias limit overrides"
+        },
         "role": {
           "type": "string",
           "description": "User permission role (admin or user)",
@@ -1074,14 +1097,275 @@
     },
     "PublicAuthFlags": {
       "title": "PublicAuthFlags",
-      "description": "Zero-PII public feature flags readable pre-login for showing or hiding Passwordless Magic Link and QR Device Approval",
+      "description": "Zero-PII public feature flags readable pre-login for auth methods, maintenance screen, and PWA install prompt",
       "type": "object",
       "properties": {
         "enableMagicLinkLogin": { "type": "boolean" },
         "enableQrDeviceApproval": { "type": "boolean" },
+        "allowNewSignups": { "type": "boolean" },
+        "enableGoogleSignIn": { "type": "boolean" },
+        "enableEmailPasswordSignIn": { "type": "boolean" },
+        "enablePwaInstallPrompt": { "type": "boolean" },
+        "maintenanceMode": { "type": "boolean" },
+        "maintenanceMessageEn": { "type": "string", "maxLength": 500 },
+        "maintenanceMessageBn": { "type": "string", "maxLength": 500 },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["enableMagicLinkLogin", "enableQrDeviceApproval", "updatedAt"]
+    },
+    "PlatformFeatureConfig": {
+      "title": "PlatformFeatureConfig",
+      "description": "Global Admin Feature & Micro-Control toggles and numeric limits stored at app_settings/platform_controls",
+      "type": "object",
+      "properties": {
+        "enableMailSystem": { "type": "boolean" },
+        "enableQrScanner": { "type": "boolean" },
+        "enableProfileShare": { "type": "boolean" },
+        "enableFriendsSystem": { "type": "boolean" },
+        "enableSupportDesk": { "type": "boolean" },
+        "enableAboutPage": { "type": "boolean" },
+        "enableManualUpdateCheck": { "type": "boolean" },
+        "enablePwaInstallPrompt": { "type": "boolean" },
+        "showGlobalAnnouncements": { "type": "boolean" },
+        "allowUserToUserMail": { "type": "boolean" },
+        "allowMailAliases": { "type": "boolean" },
+        "maxMailAliasesPerUser": { "type": "number" },
+        "allowPrimaryMailChange": { "type": "boolean" },
+        "allowMailAttachments": { "type": "boolean" },
+        "maxMailAttachmentSizeMb": { "type": "number" },
+        "dailyMailSendLimit": { "type": "number" },
+        "maxMailBodyLength": { "type": "number" },
+        "allowMailFromNonFriends": { "type": "boolean" },
+        "mailTrashAutoPurgeDays": { "type": "number" },
+        "reservedMailHandles": { "type": "array" },
+        "allowImageSharing": { "type": "boolean" },
+        "allowVoiceNotes": { "type": "boolean" },
+        "maxVoiceNoteSeconds": { "type": "number" },
+        "allowMessageEdit": { "type": "boolean" },
+        "messageEditWindowMinutes": { "type": "number" },
+        "allowMessageDelete": { "type": "boolean" },
+        "allowDeleteConversation": { "type": "boolean" },
+        "allowMessageReplies": { "type": "boolean" },
+        "allowEmojiReactions": { "type": "boolean" },
+        "allowCopyMessageText": { "type": "boolean" },
+        "allowMessageSeenInfo": { "type": "boolean" },
+        "allowInAppSounds": { "type": "boolean" },
+        "allowChatFilterTabs": { "type": "boolean" },
+        "maxMessageLength": { "type": "number" },
+        "enableAudioCalls": { "type": "boolean" },
+        "enableVideoCalls": { "type": "boolean" },
+        "maxCallDurationMinutes": { "type": "number" },
+        "allowGroupCreation": { "type": "boolean" },
+        "allowPublicGroups": { "type": "boolean" },
+        "allowGroupJoinRequests": { "type": "boolean" },
+        "allowGroupInfoEditing": { "type": "boolean" },
+        "allowGroupAdminManagement": { "type": "boolean" },
+        "maxGroupMembers": { "type": "number" },
+        "maxGroupsPerUser": { "type": "number" },
+        "allowPhoneDiscovery": { "type": "boolean" },
+        "allowUsernameSearch": { "type": "boolean" },
+        "requireFriendshipToChat": { "type": "boolean" },
+        "allowUserBlocking": { "type": "boolean" },
+        "maxFriendRequestsPerDay": { "type": "number" },
+        "allowNewSignups": { "type": "boolean" },
+        "enableGoogleSignIn": { "type": "boolean" },
+        "enableEmailPasswordSignIn": { "type": "boolean" },
+        "allowQuickTapSavedAccounts": { "type": "boolean" },
+        "maxAccountsPerPhone": { "type": "number" },
+        "phoneChangeCooldownDays": { "type": "number" },
+        "accountDeleteGraceDays": { "type": "number" },
+        "allowProfileNameEdit": { "type": "boolean" },
+        "allowAvatarUpload": { "type": "boolean" },
+        "allowUsernameChange": { "type": "boolean" },
+        "allowAboutBioEdit": { "type": "boolean" },
+        "allowSelfAccountDeletion": { "type": "boolean" },
+        "allowUserReports": { "type": "boolean" },
+        "dailyReportLimit": { "type": "number" },
+        "forceAppLockPin": { "type": "boolean" },
+        "allowPinDeviceApproval": { "type": "boolean" },
+        "allowThemeSwitching": { "type": "boolean" },
+        "defaultTheme": { "type": "string", "enum": ["deep-slate", "minimal-light", "telegram-blue"] },
+        "allowLanguageSwitching": { "type": "boolean" },
+        "maintenanceMode": { "type": "boolean" },
+        "maintenanceMessageEn": { "type": "string", "maxLength": 500 },
+        "maintenanceMessageBn": { "type": "string", "maxLength": 500 },
+        "forceMinimumVersionCode": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 150 }
+      },
+      "required": ["enableMailSystem", "updatedAt", "updatedBy"]
+    },
+    "AboutInfoConfig": {
+      "title": "AboutInfoConfig",
+      "description": "Dynamic About Anomah Chat configuration stored at app_settings/about_info",
+      "type": "object",
+      "properties": {
+        "appName": { "type": "string", "maxLength": 60 },
+        "taglineEn": { "type": "string", "maxLength": 140 },
+        "taglineBn": { "type": "string", "maxLength": 140 },
+        "descriptionEn": { "type": "string", "maxLength": 1200 },
+        "descriptionBn": { "type": "string", "maxLength": 1200 },
+        "developerName": { "type": "string", "maxLength": 100 },
+        "developerCredit": { "type": "string", "maxLength": 140 },
+        "contactEmail": { "type": "string", "maxLength": 150 },
+        "officialWebsite": { "type": "string", "maxLength": 500 },
+        "privacySummaryEn": { "type": "string", "maxLength": 1000 },
+        "privacySummaryBn": { "type": "string", "maxLength": 1000 },
+        "highlightsEn": { "type": "array" },
+        "highlightsBn": { "type": "array" },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 150 }
+      },
+      "required": ["appName", "developerName", "contactEmail", "updatedAt", "updatedBy"]
+    },
+    "CustomTheme": {
+      "title": "CustomTheme",
+      "description": "Admin-uploaded or crafted chat UI palette and safe wallpaper token theme",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 160 },
+        "isActive": { "type": "boolean" },
+        "canvasBg": { "type": "string", "maxLength": 9 },
+        "canvasWallpaperUrl": { "type": "string", "maxLength": 250000 },
+        "panelBg": { "type": "string", "maxLength": 9 },
+        "cardBg": { "type": "string", "maxLength": 9 },
+        "borderColor": { "type": "string", "maxLength": 9 },
+        "accentColor": { "type": "string", "maxLength": 9 },
+        "outgoingBubbleBg": { "type": "string", "maxLength": 9 },
+        "outgoingTextColor": { "type": "string", "maxLength": 9 },
+        "incomingBubbleBg": { "type": "string", "maxLength": 9 },
+        "incomingTextColor": { "type": "string", "maxLength": 9 },
+        "textPrimary": { "type": "string", "maxLength": 9 },
+        "textMuted": { "type": "string", "maxLength": 9 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "createdBy": { "type": "string", "maxLength": 150 }
+      },
+      "required": ["id", "name", "isActive", "canvasBg", "accentColor", "createdAt", "updatedAt", "createdBy"]
+    },
+    "CustomMailTemplate": {
+      "title": "CustomMailTemplate",
+      "description": "Admin-created or uploaded @anomah.me mail inbox theme or compose template",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 160 },
+        "kind": { "type": "string", "enum": ["inbox_theme", "compose_template"] },
+        "isActive": { "type": "boolean" },
+        "headerBg": { "type": "string", "maxLength": 9 },
+        "headerTextColor": { "type": "string", "maxLength": 9 },
+        "canvasBg": { "type": "string", "maxLength": 9 },
+        "cardBg": { "type": "string", "maxLength": 9 },
+        "accentColor": { "type": "string", "maxLength": 9 },
+        "bannerImageUrl": { "type": "string", "maxLength": 250000 },
+        "badgeText": { "type": "string", "maxLength": 40 },
+        "headerTitle": { "type": "string", "maxLength": 100 },
+        "defaultSubject": { "type": "string", "maxLength": 160 },
+        "bodyTemplate": { "type": "string", "maxLength": 3000 },
+        "footerNote": { "type": "string", "maxLength": 220 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "createdBy": { "type": "string", "maxLength": 150 }
+      },
+      "required": ["id", "name", "kind", "isActive", "headerBg", "accentColor", "createdAt", "updatedAt", "createdBy"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Dedicated in-app support desk ticket addressed to support@anomah.me",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "senderUid": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 100 },
+        "senderEmail": { "type": "string", "maxLength": 150 },
+        "senderMailHandle": { "type": "string", "maxLength": 50 },
+        "senderUsername": { "type": "string", "maxLength": 50 },
+        "recipientAddress": { "type": "string", "maxLength": 64 },
+        "category": { "type": "string", "enum": ["bug", "account", "safety", "feedback", "other"] },
+        "subject": { "type": "string", "maxLength": 150 },
+        "body": { "type": "string", "maxLength": 3000 },
+        "status": { "type": "string", "enum": ["pending", "in_review", "resolved", "dismissed"] },
+        "adminReply": { "type": "string", "maxLength": 3000 },
+        "repliedAt": { "type": "string", "maxLength": 64 },
+        "repliedBy": { "type": "string", "maxLength": 150 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "senderUid", "senderName", "senderEmail", "recipientAddress", "category", "subject", "body", "status", "createdAt", "updatedAt"]
+    },
+    "MailHandle": {
+      "title": "MailHandle",
+      "description": "Registry mapping isolated @anomah.me addresses and aliases to ownerUid without revealing chat usernames or login emails",
+      "type": "object",
+      "properties": {
+        "handle": { "type": "string", "maxLength": 32 },
+        "address": { "type": "string", "maxLength": 64 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "maxLength": 100 },
+        "ownerPhoto": { "type": "string", "maxLength": 25000 },
+        "isPrimary": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["handle", "address", "ownerUid", "ownerName", "isPrimary", "active", "createdAt", "updatedAt"]
+    },
+    "AnomahMail": {
+      "title": "AnomahMail",
+      "description": "Internal @anomah.me mail message between registered mail handles",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "senderUid": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 100 },
+        "senderPhoto": { "type": "string", "maxLength": 25000 },
+        "senderHandle": { "type": "string", "maxLength": 32 },
+        "senderAddress": { "type": "string", "maxLength": 64 },
+        "recipientUid": { "type": "string", "maxLength": 128 },
+        "recipientName": { "type": "string", "maxLength": 100 },
+        "recipientPhoto": { "type": "string", "maxLength": 25000 },
+        "recipientHandle": { "type": "string", "maxLength": 32 },
+        "recipientAddress": { "type": "string", "maxLength": 64 },
+        "participantIds": { "type": "array" },
+        "subject": { "type": "string", "maxLength": 180 },
+        "body": { "type": "string", "maxLength": 20000 },
+        "category": { "type": "string", "enum": ["personal", "official", "work", "important"] },
+        "templateId": { "type": "string", "maxLength": 64 },
+        "templateSnapshot": { "type": "object" },
+        "attachmentUrl": { "type": "string", "maxLength": 250000 },
+        "attachmentName": { "type": "string", "maxLength": 120 },
+        "readByRecipient": { "type": "boolean" },
+        "readAt": { "type": "string", "maxLength": 64 },
+        "starredBy": { "type": "array" },
+        "trashedBy": { "type": "array" },
+        "deletedBy": { "type": "array" },
+        "replyCount": { "type": "number" },
+        "lastReplyAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "senderUid", "senderName", "senderHandle", "senderAddress", "recipientUid", "recipientName", "recipientHandle", "recipientAddress", "participantIds", "subject", "body", "category", "readByRecipient", "starredBy", "trashedBy", "deletedBy", "replyCount", "createdAt", "updatedAt"]
+    },
+    "MailReply": {
+      "title": "MailReply",
+      "description": "Threaded reply within an internal @anomah.me mail conversation",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "mailId": { "type": "string", "maxLength": 128 },
+        "senderUid": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 100 },
+        "senderPhoto": { "type": "string", "maxLength": 25000 },
+        "senderAddress": { "type": "string", "maxLength": 64 },
+        "body": { "type": "string", "maxLength": 20000 },
+        "attachmentUrl": { "type": "string", "maxLength": 250000 },
+        "attachmentName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "mailId", "senderUid", "senderName", "senderAddress", "body", "createdAt"]
     },
     "AdminSecuritySettings": {
       "title": "AdminSecuritySettings",
@@ -1210,7 +1494,31 @@
     },
     "/app_settings/{settingId}": {
       "schema": "AppSecuritySettings",
-      "description": "Global Admin-managed security policies (/app_settings/security) and Super Admin-only device login configuration (/app_settings/admin_security)"
+      "description": "Global Admin-managed security policies, platform feature controls (/app_settings/platform_controls), dynamic About page (/app_settings/about_info), and public auth/maintenance flags (/app_settings/public_flags)"
+    },
+    "/custom_themes/{themeId}": {
+      "schema": "CustomTheme",
+      "description": "Admin-crafted or JSON-imported safe palette chat themes"
+    },
+    "/mail_templates/{templateId}": {
+      "schema": "CustomMailTemplate",
+      "description": "Admin-crafted or JSON-imported mail inbox themes and compose templates"
+    },
+    "/support_tickets/{ticketId}": {
+      "schema": "SupportTicket",
+      "description": "Dedicated support@anomah.me in-app helpdesk tickets and admin replies"
+    },
+    "/mail_handles/{handle}": {
+      "schema": "MailHandle",
+      "description": "Unique @anomah.me primary addresses and privacy alias handles mapped cleanly to ownerUid"
+    },
+    "/mails/{mailId}": {
+      "schema": "AnomahMail",
+      "description": "User-to-user isolated @anomah.me internal mail threads"
+    },
+    "/mails/{mailId}/replies/{replyId}": {
+      "schema": "MailReply",
+      "description": "Replies sub-collection inside an @anomah.me mail thread"
     }
   }
 }

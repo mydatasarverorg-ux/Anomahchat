@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { useLanguage } from '../context/LanguageContext';
+import { usePlatform } from '../context/PlatformContext';
 import { Download, Share2, PlusSquare, X, Smartphone, Monitor } from 'lucide-react';
 
 interface PWAInstallButtonProps {
@@ -10,12 +11,13 @@ interface PWAInstallButtonProps {
 export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'sidebar' }) => {
   const { isInstallable, isInstalled, isIOS, isNativeApp, install } = usePWAInstall();
   const { language } = useLanguage();
+  const { features } = usePlatform();
   const [showIOSModal, setShowIOSModal] = useState(false);
   const [showDesktopGuide, setShowDesktopGuide] = useState(false);
   const [dismissed, setDismissed] = useState(false);
 
-  // If running inside Capacitor Native APK, already installed as PWA, or dismissed, hide
-  if (isNativeApp || isInstalled || dismissed) {
+  // If running inside Capacitor Native APK, already installed as PWA, dismissed, or disabled by admin, hide
+  if (!features.enablePwaInstallPrompt || isNativeApp || isInstalled || dismissed) {
     return null;
   }
 

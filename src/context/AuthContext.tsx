@@ -533,7 +533,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               JSON.stringify(prev.deviceLimits || null) !== JSON.stringify(fresh.deviceLimits || null) ||
               prev.discoverableByPhone !== fresh.discoverableByPhone ||
               prev.hasAppLockPin !== fresh.hasAppLockPin ||
-              prev.requireDeviceApproval !== fresh.requireDeviceApproval
+              prev.requireDeviceApproval !== fresh.requireDeviceApproval ||
+              prev.primaryMailHandle !== fresh.primaryMailHandle ||
+              prev.customThemeId !== fresh.customThemeId ||
+              prev.mailInboxThemeId !== fresh.mailInboxThemeId ||
+              JSON.stringify(prev.mailAliases || []) !== JSON.stringify(fresh.mailAliases || []) ||
+              JSON.stringify(prev.featureOverrides || null) !== JSON.stringify(fresh.featureOverrides || null)
             ) {
               return { ...prev, ...fresh };
             }
@@ -815,6 +820,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signInWithGoogle = async () => {
     setLoading(true);
     setAuthError(null);
+    const lang = getActiveLanguage();
+    const flags = await getPublicAuthFlags();
+    if (flags.enableGoogleSignIn === false) {
+      setLoading(false);
+      setAuthError(
+        lang === 'bn'
+          ? 'অ্যাডমিন বর্তমানে Google সাইন-ইন সাময়িকভাবে বন্ধ রেখেছেন।'
+          : 'Google sign-in is currently disabled by the administrator.'
+      );
+      return;
+    }
     explicitAuthInProgressRef.current = true;
     try {
       const res = await signInWithPopup(auth, googleProvider);
@@ -908,6 +924,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const phoneCheck = validateMobileNumber(phoneNumber, lang);
 
     try {
+      const flags = await getPublicAuthFlags();
+      if (flags.allowNewSignups === false || flags.enableEmailPasswordSignIn === false) {
+        throw new Error(
+          lang === 'bn'
+            ? 'অ্যাডমিন বর্তমানে নতুন অ্যাকাউন্ট রেজিস্ট্রেশন বন্ধ রেখেছেন।'
+            : 'New account sign-ups are currently disabled by the administrator.'
+        );
+      }
       if (!phoneCheck.valid) {
         throw new Error(
           phoneCheck.error ||
@@ -1016,6 +1040,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const cleanEmail = email.trim().toLowerCase();
 
     try {
+      const flags = await getPublicAuthFlags();
+      const isSuperAdminEmail = cleanEmail === SUPER_ADMIN_EMAIL.toLowerCase();
+      if (flags.enableEmailPasswordSignIn === false && !isSuperAdminEmail) {
+        throw new Error(
+          lang === 'bn'
+            ? 'অ্যাডমিন বর্তমানে ইমেইল ও পাসওয়ার্ড লগইন সাময়িকভাবে বন্ধ রেখেছেন।'
+            : 'Email & password sign-in is currently disabled by the administrator.'
+        );
+      }
       const res = await signInWithEmailAndPassword(auth, cleanEmail, pass);
       if (res.user) {
         markPinSessionUnlocked(res.user.uid);

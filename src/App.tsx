@@ -6,8 +6,12 @@
 import { useState, useEffect, useRef, useMemo, useCallback, lazy, Suspense } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LanguageProvider, useLanguage } from './context/LanguageContext';
+import { PlatformProvider, usePlatform } from './context/PlatformContext';
 import { LoginScreen } from './components/LoginScreen';
 import { Sidebar } from './components/Sidebar';
+import { DesktopNavRail } from './components/DesktopNavRail';
+import { MailWorkspace } from './components/MailWorkspace';
+import { AppLogo } from './components/AppLogo';
 import { ChatArea } from './components/ChatArea';
 import { NewChatModal } from './components/NewChatModal';
 import { ProfileModal, type ProfileTabId } from './components/ProfileModal';
@@ -54,17 +58,22 @@ import {
   submitRecoveryRequest,
   extractReadableFirestoreError,
 } from './services/adminService';
+import { subscribeToUserMails } from './services/mailService';
 import { subscribeToLatestRelease, type AppReleaseInfo } from './services/updateService';
-import { isUpdateAvailable, isNativeApkApp } from './utils/appVersion';
+import { APP_VERSION, isUpdateAvailable, isNativeApkApp } from './utils/appVersion';
 import { validateMobileNumber } from './utils/phoneUtils';
 import { generateInitialAvatarDataUrl, isUserAccountDeleted } from './utils/avatarUtils';
-import type { ChatRoom, CallSession, Friendship, UserProfile } from './types/chat';
+import type { AnomahMail, ChatRoom, CallSession, Friendship, UserProfile } from './types/chat';
 import {
-  MessageSquare,
   Lock,
   Globe,
   Loader2,
   MessageSquarePlus,
+  MessageCircle,
+  UserCheck,
+  Settings,
+  Plus,
+  ScanLine,
   WifiOff,
   Eye,
   ArrowLeft,
@@ -83,6 +92,8 @@ import {
   ShieldAlert,
   EyeOff,
   RefreshCw,
+  Wrench,
+  Download,
 } from 'lucide-react';
 
 function AppLockGate() {
@@ -186,7 +197,7 @@ function AppLockGate() {
             className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-2"
           >
             {checking ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
-            <span>{language === 'bn' ? 'আনলক করুন' : 'Unlock Messenger'}</span>
+            <span>{language === 'bn' ? 'আনলক করুন' : 'Unlock App'}</span>
           </button>
         </form>
 
@@ -396,7 +407,7 @@ function PhoneNumberGate() {
             className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-2 shadow"
           >
             {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
-            <span>{language === 'bn' ? 'সংরক্ষণ করে চ্যাটে প্রবেশ করুন' : 'Save & Continue to Messenger'}</span>
+            <span>{language === 'bn' ? 'সংরক্ষণ করে চ্যাটে প্রবেশ করুন' : 'Save & Continue to Anomah Chat'}</span>
           </button>
         </form>
 
@@ -424,15 +435,26 @@ function ChatDashboard({ user }: { user: UserProfile }) {
     resendVerificationEmail,
     pendingApprovalSessions,
     adminAlertSessions,
+    userSessions,
     acknowledgeAdminAlert,
     blockDeviceWithVerification,
     hasPasswordProvider,
     sendPasswordReset,
     approveDeviceByQr,
   } = useAuth();
+  const deviceAttentionCount = useMemo(
+    () =>
+      userSessions.filter(
+        (s) => s.status === 'pending_approval' || (s.status === 'active' && s.adminAlertPending)
+      ).length,
+    [userSessions]
+  );
   const { t, language } = useLanguage();
+  const { features } = usePlatform();
   const [chats, setChats] = useState<ChatRoom[]>([]);
+  const [mails, setMails] = useState<AnomahMail[]>([]);
   const [friendships, setFriendships] = useState<Friendship[]>([]);
+  const [activeMainView, setActiveMainView] = useState<'chats' | 'mail'>('chats');
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [selectedChat, setSelectedChat] = useState<ChatRoom | null>(null);
   const [showNewChat, setShowNewChat] = useState(false);
@@ -562,6 +584,38 @@ function ChatDashboard({ user }: { user: UserProfile }) {
   userRef.current = user;
   const languageRef = useRef(language);
   languageRef.current = language;
+  const featuresRef = useRef(features);
+  featuresRef.current = features;
+
+  // Subscribe to Anomah Mail (@anomah.me) when enabled
+  useEffect(() => {
+    if (ghostUser?.userId || !user.userId || !features.enableMailSystem) {
+      setMails([]);
+      return;
+    }
+    const unsub = subscribeToUserMails(
+      user.userId,
+      features.mailTrashAutoPurgeDays,
+      setMails
+    );
+    return () => unsub();
+  }, [user.userId, ghostUser?.userId, features.enableMailSystem, features.mailTrashAutoPurgeDays]);
+
+  useEffect(() => {
+    if (ghostUser || !features.enableMailSystem) {
+      setActiveMainView('chats');
+    }
+  }, [ghostUser, features.enableMailSystem]);
+
+  const unreadMailCount = useMemo(() => {
+    if (!features.enableMailSystem || ghostUser) return 0;
+    return mails.filter(
+      (m) =>
+        m.recipientUid === user.userId &&
+        !m.readByRecipient &&
+        !(m.trashedBy || []).includes(user.userId)
+    ).length;
+  }, [mails, user.userId, features.enableMailSystem, ghostUser]);
 
   // Handle personal chat & group deep-links (?chat=, ?group=, QR scanner, or native APK intent)
   useEffect(() => {
@@ -740,6 +794,9 @@ function ChatDashboard({ user }: { user: UserProfile }) {
 
     const unsubscribe = subscribeToIncomingDirectCalls(user.userId, directChats, (incoming) => {
       if (!incoming) return;
+      const currentFeatures = featuresRef.current;
+      if (incoming.type === 'audio' && !currentFeatures.enableAudioCalls) return;
+      if (incoming.type === 'video' && !currentFeatures.enableVideoCalls) return;
 
       if (!callActiveRef.current && activeIncomingCallNotifRef.current !== incoming.id && isAppInBackground()) {
         activeIncomingCallNotifRef.current = incoming.id;
@@ -958,7 +1015,7 @@ function ChatDashboard({ user }: { user: UserProfile }) {
       )}
 
       {/* Global Broadcast Announcement Banner */}
-      <AnnouncementBanner />
+      {features.showGlobalAnnouncements && <AnnouncementBanner />}
 
       {/* Admin Ghost Mode Top Persistent Banner */}
       {ghostUser && (
@@ -1307,41 +1364,221 @@ function ChatDashboard({ user }: { user: UserProfile }) {
       })()}
 
       <div className="flex-1 flex overflow-hidden relative">
-      {/* Sidebar: Visible on desktop, or on mobile when no active chat is opened */}
-      <div
-        className={`${
-          activeChat ? 'hidden md:flex' : 'flex'
-        } w-full md:w-auto h-full flex-col`}
-      >
-        <Sidebar
-          chats={chats}
-          activeChatId={activeChat?.id || activeChatId}
-          onSelectChat={(id) => {
-            setActiveChatId(id);
-            const found = chats.find((c) => c.id === id);
-            if (found) setSelectedChat(found);
-          }}
-          onOpenNewChat={() => setShowNewChat(true)}
-          onOpenProfile={() => {
-            setProfileInitialTab('profile');
-            setShowProfile(true);
-          }}
-          onOpenShare={() => {
+      {/* Desktop Web Pro Slim Navigation Rail */}
+      <DesktopNavRail
+        displayUser={ghostUser || user}
+        ghostUser={ghostUser}
+        activeView={activeMainView}
+        unreadMailCount={unreadMailCount}
+        pendingRequestsCount={pendingRequestsCount}
+        deviceAttentionCount={deviceAttentionCount}
+        canAccessAdminPanel={canAccessAdminPanel}
+        onFocusChats={() => {
+          setActiveMainView('chats');
+          setActiveChatId(null);
+          setSelectedChat(null);
+          document.getElementById('sidebar-chat-list')?.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onOpenMail={() => {
+          if (!ghostUser && features.enableMailSystem) {
+            setActiveChatId(null);
+            setSelectedChat(null);
+            setActiveMainView('mail');
+          }
+        }}
+        onOpenRequests={() => {
+          if (features.enableFriendsSystem) setShowRequests(true);
+        }}
+        onOpenQrScanner={() => {
+          if (features.enableQrScanner) setShowQrScanner(true);
+        }}
+        onOpenShare={() => {
+          if (features.enableProfileShare) {
             setShareGroupTarget(null);
             setShowShare(true);
-          }}
-          onOpenRequests={() => setShowRequests(true)}
-          onOpenQrScanner={() => setShowQrScanner(true)}
-          pendingRequestsCount={pendingRequestsCount}
-          onOpenAdmin={() => {
-            if (canAccessAdminPanel) setShowAdmin(true);
-          }}
-          ghostUser={ghostUser}
-          onExitGhostMode={handleExitGhostMode}
-        />
+          }
+        }}
+        onOpenAdmin={() => {
+          if (canAccessAdminPanel) setShowAdmin(true);
+        }}
+        onOpenSettings={() => {
+          setProfileInitialTab('appearance');
+          setShowProfile(true);
+        }}
+        onOpenProfile={() => {
+          setProfileInitialTab('profile');
+          setShowProfile(true);
+        }}
+        onExitGhostMode={handleExitGhostMode}
+      />
+
+      {/* Sidebar + Mobile PWA Bottom Navigation: Visible on desktop, or on mobile when neither active chat nor mail workspace is opened */}
+      <div
+        className={`${
+          activeChat || (activeMainView === 'mail' && !ghostUser && features.enableMailSystem)
+            ? 'hidden md:flex'
+            : 'flex'
+        } w-full md:w-auto h-full flex-col relative overflow-hidden`}
+      >
+        <div className="flex-1 min-h-0 flex flex-col">
+          <Sidebar
+            chats={chats}
+            activeChatId={activeChat?.id || activeChatId}
+            onSelectChat={(id) => {
+              setActiveMainView('chats');
+              setActiveChatId(id);
+              const found = chats.find((c) => c.id === id);
+              if (found) setSelectedChat(found);
+            }}
+            onOpenNewChat={() => setShowNewChat(true)}
+            onOpenProfile={() => {
+              setProfileInitialTab('profile');
+              setShowProfile(true);
+            }}
+            onOpenShare={() => {
+              if (features.enableProfileShare) {
+                setShareGroupTarget(null);
+                setShowShare(true);
+              }
+            }}
+            onOpenSupport={() => {
+              setProfileInitialTab('support');
+              setShowProfile(true);
+            }}
+            onOpenAbout={() => {
+              setProfileInitialTab('about');
+              setShowProfile(true);
+            }}
+            onOpenRequests={() => {
+              if (features.enableFriendsSystem) setShowRequests(true);
+            }}
+            onOpenQrScanner={() => {
+              if (features.enableQrScanner) setShowQrScanner(true);
+            }}
+            pendingRequestsCount={pendingRequestsCount}
+            onOpenAdmin={() => {
+              if (canAccessAdminPanel) setShowAdmin(true);
+            }}
+            ghostUser={ghostUser}
+            onExitGhostMode={handleExitGhostMode}
+          />
+        </div>
+
+        {/* Mobile PWA / APK Thumb-Friendly Floating New Chat Button */}
+        {!ghostUser && (
+          <button
+            type="button"
+            onClick={() => setShowNewChat(true)}
+            className="md:hidden absolute bottom-[72px] right-4 z-30 w-[52px] h-[52px] rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-950/40 flex items-center justify-center active:scale-95 transition cursor-pointer"
+            title={t('newChatTooltip')}
+            aria-label={t('startNewChatBtn')}
+          >
+            <Plus className="w-6 h-6 stroke-[2.25]" />
+          </button>
+        )}
+
+        {/* Mobile PWA / APK Compact Bottom Tab Bar (Dynamic auto-reflow when Admin toggles tabs) */}
+        {(() => {
+          const showMobileMail = !ghostUser && features.enableMailSystem;
+          const showMobileFriends = !ghostUser && features.enableFriendsSystem;
+          const totalTabs = 2 + (showMobileMail ? 1 : 0) + (showMobileFriends ? 1 : 0);
+          const gridColsClass =
+            totalTabs === 4 ? 'grid-cols-4' : totalTabs === 3 ? 'grid-cols-3' : 'grid-cols-2';
+          return (
+            <nav
+              aria-label={language === 'bn' ? 'মোবাইল নেভিগেশন' : 'Mobile navigation'}
+              className={`md:hidden shrink-0 h-14 bg-slate-900/95 backdrop-blur-md border-t border-slate-800/80 grid ${gridColsClass} items-center z-20`}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveMainView('chats');
+                  document.getElementById('sidebar-chat-list')?.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className={`min-h-[44px] h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer transition ${
+                  activeMainView === 'chats' ? 'text-emerald-400' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <MessageCircle className="w-5 h-5" />
+                <span className="text-[10px] font-semibold tracking-tight whitespace-nowrap">
+                  {language === 'bn' ? 'চ্যাট' : 'Chats'}
+                </span>
+              </button>
+
+              {showMobileMail && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveChatId(null);
+                    setSelectedChat(null);
+                    setActiveMainView('mail');
+                  }}
+                  className={`relative min-h-[44px] h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer transition ${
+                    activeMainView === 'mail' ? 'text-emerald-400' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Mail className="w-5 h-5" />
+                  <span className="text-[10px] font-semibold tracking-tight whitespace-nowrap">
+                    {language === 'bn' ? 'মেইল' : 'Mail'}
+                  </span>
+                  {unreadMailCount > 0 && (
+                    <span className="absolute top-1.5 right-1/2 translate-x-4 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-slate-950 text-[9px] font-extrabold flex items-center justify-center shadow">
+                      {unreadMailCount > 99 ? '99+' : unreadMailCount}
+                    </span>
+                  )}
+                </button>
+              )}
+
+              {showMobileFriends && (
+                <button
+                  type="button"
+                  onClick={() => setShowRequests(true)}
+                  className="relative min-h-[44px] h-full flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-white cursor-pointer transition"
+                >
+                  <UserCheck className="w-5 h-5" />
+                  <span className="text-[10px] font-medium tracking-tight whitespace-nowrap">
+                    {language === 'bn' ? 'ফ্রেন্ডস' : 'Friends'}
+                  </span>
+                  {pendingRequestsCount > 0 && (
+                    <span className="absolute top-1.5 right-1/2 translate-x-4 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-slate-950 text-[9px] font-extrabold flex items-center justify-center shadow">
+                      {pendingRequestsCount > 99 ? '99+' : pendingRequestsCount}
+                    </span>
+                  )}
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (ghostUser) {
+                    handleExitGhostMode();
+                  } else {
+                    setProfileInitialTab('profile');
+                    setShowProfile(true);
+                  }
+                }}
+                className="relative min-h-[44px] h-full flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-white cursor-pointer transition"
+              >
+                {ghostUser ? <ArrowLeft className="w-5 h-5 text-sky-400" /> : <Settings className="w-5 h-5" />}
+                <span className="text-[10px] font-medium tracking-tight whitespace-nowrap">
+                  {ghostUser
+                    ? language === 'bn'
+                      ? 'ফিরুন'
+                      : 'Exit'
+                    : language === 'bn'
+                    ? 'সেটিংস'
+                    : 'Settings'}
+                </span>
+                {!ghostUser && deviceAttentionCount > 0 && (
+                  <span className="absolute top-2 right-1/2 translate-x-3.5 w-2 h-2 rounded-full bg-amber-400" />
+                )}
+              </button>
+            </nav>
+          );
+        })()}
       </div>
 
-      {/* Main Conversation Area */}
+      {/* Main Conversation / Mail Workspace Area */}
       <main className="flex-1 flex flex-col h-full overflow-hidden bg-slate-950">
         {activeChat ? (
           <ChatArea
@@ -1354,33 +1591,50 @@ function ChatDashboard({ user }: { user: UserProfile }) {
             }}
             onStartCall={(session) => setCallSession(session)}
             onOpenGroupShareQR={(groupChat) => {
+              if (!features.enableProfileShare) return;
               setShareGroupTarget(groupChat);
               setShowShare(true);
             }}
             ghostUser={ghostUser}
             onExitGhostMode={handleExitGhostMode}
           />
+        ) : activeMainView === 'mail' && !ghostUser && features.enableMailSystem ? (
+          <MailWorkspace
+            mails={mails}
+            friendships={friendships}
+            onCloseMobile={() => setActiveMainView('chats')}
+          />
         ) : (
-          /* Clean Telegram/WhatsApp Empty Conversation Canvas */
+          /* Clean Empty Conversation Canvas */
           <div className="hidden md:flex flex-1 flex-col items-center justify-center p-8 bg-slate-950 chat-canvas-pattern text-center select-none border-l border-slate-800/80">
-            <div className="max-w-sm flex flex-col items-center bg-slate-900/85 backdrop-blur-md border border-slate-800/80 rounded-3xl px-8 py-9 shadow-xl">
-              <div className="w-14 h-14 rounded-full bg-emerald-500/15 text-emerald-400 flex items-center justify-center mb-4">
-                <MessageSquare className="w-7 h-7 stroke-[1.75]" />
-              </div>
+            <div className="max-w-md flex flex-col items-center bg-slate-900/90 backdrop-blur-md border border-slate-800/80 rounded-3xl px-8 py-9 shadow-xl">
+              <AppLogo className="w-16 h-16 mb-4 drop-shadow-md" />
 
-              <h2 className="text-lg font-bold text-white mb-1.5">{t('emptyChatTitle')}</h2>
+              <h2 className="text-lg font-bold text-white mb-1.5 text-balance">{t('emptyChatTitle')}</h2>
               <p className="text-[13px] text-slate-400 leading-relaxed mb-6">
                 {t('emptyChatSubtitle')}
               </p>
 
-              <button
-                type="button"
-                onClick={() => setShowNewChat(true)}
-                className="min-h-[42px] px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-[13px] font-semibold shadow-sm transition cursor-pointer inline-flex items-center gap-2 active:scale-[0.99]"
-              >
-                <MessageSquarePlus className="w-4 h-4" />
-                <span>{t('startNewChatBtn')}</span>
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setShowNewChat(true)}
+                  className="min-h-[42px] px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-[13px] font-semibold shadow-sm transition cursor-pointer inline-flex items-center gap-2 active:scale-[0.99] whitespace-nowrap"
+                >
+                  <MessageSquarePlus className="w-4 h-4" />
+                  <span>{t('startNewChatBtn')}</span>
+                </button>
+                {!ghostUser && features.enableQrScanner && (
+                  <button
+                    type="button"
+                    onClick={() => setShowQrScanner(true)}
+                    className="min-h-[42px] px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700/70 rounded-xl text-[13px] font-semibold transition cursor-pointer inline-flex items-center gap-2 whitespace-nowrap"
+                  >
+                    <ScanLine className="w-4 h-4 text-emerald-400" />
+                    <span>{language === 'bn' ? 'QR স্ক্যান' : 'Scan QR'}</span>
+                  </button>
+                )}
+              </div>
 
               <div className="mt-6 pt-5 border-t border-slate-800/80 w-full flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
                 <Lock className="w-3.5 h-3.5" />
@@ -1456,7 +1710,7 @@ function ChatDashboard({ user }: { user: UserProfile }) {
         />
       )}
 
-      {showRequests && (
+      {showRequests && features.enableFriendsSystem && (
         <RequestsModal
           currentUser={user}
           friendships={friendships}
@@ -1464,6 +1718,7 @@ function ChatDashboard({ user }: { user: UserProfile }) {
           onOpenChatWithFriend={async (friend, callType) => {
             try {
               const room = await getOrCreateDirectChat(user, friend);
+              setActiveMainView('chats');
               setActiveChatId(room.id);
               setSelectedChat(room);
               if (callType) {
@@ -1486,12 +1741,14 @@ function ChatDashboard({ user }: { user: UserProfile }) {
               console.warn('Could not open friend chat:', err);
             }
           }}
-          onOpenQrScanner={() => setShowQrScanner(true)}
+          onOpenQrScanner={() => {
+            if (features.enableQrScanner) setShowQrScanner(true);
+          }}
           onOpenNewChat={() => setShowNewChat(true)}
         />
       )}
 
-      {showQrScanner && (
+      {showQrScanner && features.enableQrScanner && (
         <QrScannerModal
           onClose={() => setShowQrScanner(false)}
           onDetected={(detectedTarget) => {
@@ -1534,12 +1791,15 @@ function ChatDashboard({ user }: { user: UserProfile }) {
           friendships={friendships}
           onClose={() => setConnectPreviewTarget(null)}
           onOpenChat={(room) => {
+            setActiveMainView('chats');
             setActiveChatId(room.id);
             setSelectedChat(room);
           }}
           onOpenShareSelf={() => {
-            setShareGroupTarget(null);
-            setShowShare(true);
+            if (features.enableProfileShare) {
+              setShareGroupTarget(null);
+              setShowShare(true);
+            }
           }}
         />
       )}
@@ -1553,13 +1813,15 @@ function ChatDashboard({ user }: { user: UserProfile }) {
             if (canAccessAdminPanel) setShowAdmin(true);
           }}
           onOpenShareQR={() => {
-            setShareGroupTarget(null);
-            setShowShare(true);
+            if (features.enableProfileShare) {
+              setShareGroupTarget(null);
+              setShowShare(true);
+            }
           }}
         />
       )}
 
-      {showShare && (
+      {showShare && features.enableProfileShare && (
         <ShareLinkModal
           groupChat={shareGroupTarget}
           onClose={() => {
@@ -1570,7 +1832,9 @@ function ChatDashboard({ user }: { user: UserProfile }) {
             setProfileInitialTab('profile');
             setShowProfile(true);
           }}
-          onOpenQrScanner={() => setShowQrScanner(true)}
+          onOpenQrScanner={() => {
+            if (features.enableQrScanner) setShowQrScanner(true);
+          }}
         />
       )}
 
@@ -1590,6 +1854,7 @@ function ChatDashboard({ user }: { user: UserProfile }) {
 function MainContent() {
   const {
     user,
+    firebaseUser,
     initializing,
     isAppLocked,
     currentDeviceSession,
@@ -1599,9 +1864,19 @@ function MainContent() {
     signOutUser,
   } = useAuth();
   const { t, language } = useLanguage();
+  const { features } = usePlatform();
   const [pendingRelease, setPendingRelease] = useState<AppReleaseInfo | null>(null);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
   const [androidAppChooserTarget, setAndroidAppChooserTarget] = useState<DeepLinkTarget | null>(null);
+  const isVerifiedAdmin = isSuperAdmin(user?.email) && Boolean(firebaseUser?.emailVerified);
+  const isUnderMaintenance = Boolean(user && !isVerifiedAdmin && features.maintenanceMode);
+  const isApkTooOld = Boolean(
+    user &&
+      !isVerifiedAdmin &&
+      isNativeApkApp() &&
+      features.forceMinimumVersionCode > 0 &&
+      APP_VERSION.versionCode < features.forceMinimumVersionCode
+  );
 
   const isDevicePendingOrRejected = Boolean(
     currentDeviceSession &&
@@ -1702,6 +1977,70 @@ function MainContent() {
         <LoginScreen />
       ) : user.isBanned ? (
         <BannedScreen />
+      ) : isUnderMaintenance ? (
+        <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4 safe-area-container">
+          <div className="w-full max-w-md bg-slate-900 border border-amber-500/40 rounded-3xl p-6 sm:p-7 shadow-2xl text-center space-y-4">
+            <div className="mx-auto w-14 h-14 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400">
+              <Wrench className="w-7 h-7" />
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="text-lg font-bold text-white">
+                {language === 'bn' ? 'সিস্টেম রক্ষণাবেক্ষণ চলছে' : 'Scheduled Maintenance'}
+              </h2>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                {language === 'bn'
+                  ? features.maintenanceMessageBn
+                  : features.maintenanceMessageEn}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={signOutUser}
+              className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>{language === 'bn' ? 'লগআউট করুন' : 'Sign Out'}</span>
+            </button>
+          </div>
+        </div>
+      ) : isApkTooOld ? (
+        <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4 safe-area-container">
+          <div className="w-full max-w-md bg-slate-900 border border-emerald-500/40 rounded-3xl p-6 sm:p-7 shadow-2xl text-center space-y-4">
+            <div className="mx-auto w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+              <Download className="w-7 h-7" />
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="text-lg font-bold text-white">
+                {language === 'bn' ? 'অ্যাপ আপডেট প্রয়োজন' : 'App Update Required'}
+              </h2>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                {language === 'bn'
+                  ? `চালিয়ে যেতে অনুগ্রহ করে আপনার Anomah Chat অ্যাপটি কমপক্ষে v${features.forceMinimumVersionCode} ভার্সনে আপডেট করুন।`
+                  : `Please update your Anomah Chat app to build v${features.forceMinimumVersionCode} or newer to continue.`}
+              </p>
+            </div>
+            <div className="flex items-center justify-center gap-2.5 flex-wrap">
+              {pendingRelease && (
+                <button
+                  type="button"
+                  onClick={() => setShowUpdateModal(true)}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{language === 'bn' ? 'এখনই আপডেট করুন' : 'Update Now'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={signOutUser}
+                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>{language === 'bn' ? 'লগআউট' : 'Sign Out'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
       ) : isAppLocked ? (
         <AppLockGate />
       ) : isDevicePendingOrRejected ? (
@@ -1825,7 +2164,9 @@ export default function App() {
   return (
     <LanguageProvider>
       <AuthProvider>
-        <MainContent />
+        <PlatformProvider>
+          <MainContent />
+        </PlatformProvider>
       </AuthProvider>
     </LanguageProvider>
   );

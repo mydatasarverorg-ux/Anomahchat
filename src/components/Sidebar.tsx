@@ -3,10 +3,12 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { usePlatform } from '../context/PlatformContext';
 import { formatLastSeenStatus } from '../services/chatService';
 import { isSuperAdmin } from '../services/adminService';
 import { DEFAULT_DELETED_AVATAR, generateInitialAvatarDataUrl } from '../utils/avatarUtils';
 import type { ChatRoom, DirectoryUser, UserProfile } from '../types/chat';
+import { AppLogo } from './AppLogo';
 import {
   MessageSquarePlus,
   Search,
@@ -20,8 +22,9 @@ import {
   MoreVertical,
   X,
   ArrowLeft,
-  UserCheck,
   ScanLine,
+  LifeBuoy,
+  Info,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -31,6 +34,8 @@ interface SidebarProps {
   onOpenNewChat: () => void;
   onOpenProfile: () => void;
   onOpenShare: () => void;
+  onOpenSupport?: () => void;
+  onOpenAbout?: () => void;
   onOpenRequests?: () => void;
   onOpenQrScanner?: () => void;
   pendingRequestsCount?: number;
@@ -46,14 +51,17 @@ export function Sidebar({
   onOpenNewChat,
   onOpenProfile,
   onOpenShare,
-  onOpenRequests,
+  onOpenSupport,
+  onOpenAbout,
+  onOpenRequests: _onOpenRequests,
   onOpenQrScanner,
-  pendingRequestsCount = 0,
+  pendingRequestsCount: _pendingRequestsCount = 0,
   onOpenAdmin,
   ghostUser,
   onExitGhostMode,
 }: SidebarProps) {
   const { user, firebaseUser, signOutUser, userSessions } = useAuth();
+  const { features } = usePlatform();
   const deviceAttentionCount = userSessions.filter(
     (s) => s.status === 'pending_approval' || (s.status === 'active' && s.adminAlertPending)
   ).length;
@@ -171,9 +179,10 @@ export function Sidebar({
     };
   };
 
+  const effectiveFilter = features.allowChatFilterTabs ? filter : 'all';
   const filteredChats = chats.filter((chat) => {
-    if (filter === 'direct' && chat.type !== 'direct') return false;
-    if (filter === 'group' && chat.type !== 'group') return false;
+    if (effectiveFilter === 'direct' && chat.type !== 'direct') return false;
+    if (effectiveFilter === 'group' && chat.type !== 'group') return false;
     if (!search.trim()) return true;
 
     const display = getChatDisplay(chat);
@@ -201,74 +210,85 @@ export function Sidebar({
   const displayUser = ghostUser || user;
 
   return (
-    <aside className="w-full md:w-80 lg:w-[340px] bg-slate-900 border-r border-slate-800 flex flex-col h-full select-none shrink-0">
-      {/* Messenger Top Header */}
-      <div className="h-16 px-4 bg-slate-900/95 border-b border-slate-800/80 flex items-center justify-between shrink-0">
-        {/* User Profile Trigger */}
-        <div
-          onClick={ghostUser ? onExitGhostMode : onOpenProfile}
-          className={`flex items-center gap-2.5 p-1 -ml-1 rounded-2xl hover:bg-slate-800/70 cursor-pointer transition max-w-[205px] ${
-            ghostUser ? 'ring-1 ring-sky-500/40 bg-sky-950/20' : ''
-          }`}
-          title={ghostUser ? (language === 'bn' ? 'গোস্ট মোড থেকে অ্যাডমিন প্যানেলে ফিরুন' : 'Exit Ghost Mode') : t('openProfileTooltip')}
-        >
-          <div className="relative shrink-0">
-            <img
-              src={
-                displayUser?.photoURL ||
-                generateInitialAvatarDataUrl(displayUser?.displayName || displayUser?.email || 'A', {
-                  seed: displayUser?.userId,
-                })
-              }
-              alt={displayUser?.displayName || 'User'}
-              className={`w-9 h-9 rounded-full object-cover border bg-slate-800 shadow-xs ${
-                ghostUser ? 'border-sky-400' : 'border-slate-700'
-              }`}
-            />
-            {ghostUser ? (
+    <aside className="w-full md:w-80 lg:w-[336px] bg-slate-900 border-r border-slate-800 flex flex-col h-full select-none shrink-0">
+      {/* Messenger Top Header (Clean on Desktop with NavRail, Brand + Avatar on Mobile PWA) */}
+      <div className="h-14 md:h-16 px-4 bg-slate-900/95 border-b border-slate-800/80 flex items-center justify-between shrink-0">
+        {/* Left Brand / Ghost Mode Header */}
+        {ghostUser ? (
+          <div
+            onClick={onExitGhostMode}
+            className="flex items-center gap-2.5 p-1 -ml-1 rounded-2xl ring-1 ring-sky-500/40 bg-sky-950/20 hover:bg-sky-950/35 cursor-pointer transition max-w-[215px]"
+            title={language === 'bn' ? 'গোস্ট মোড থেকে অ্যাডমিন প্যানেলে ফিরুন' : 'Exit Ghost Mode'}
+          >
+            <div className="relative shrink-0">
+              <img
+                src={
+                  displayUser?.photoURL ||
+                  generateInitialAvatarDataUrl(displayUser?.displayName || displayUser?.email || 'A', {
+                    seed: displayUser?.userId,
+                  })
+                }
+                alt={displayUser?.displayName || 'User'}
+                className="w-8 h-8 rounded-full object-cover border border-sky-400 bg-slate-800"
+              />
               <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-sky-400 rounded-full border-2 border-slate-900" />
-            ) : (
-              <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-500 rounded-full border-2 border-slate-900" />
-            )}
+            </div>
+            <div className="truncate">
+              <span className="text-[13px] font-bold text-white block truncate leading-tight">
+                {displayUser?.displayName}
+              </span>
+              <span className="text-[11px] block font-medium leading-tight mt-0.5 text-sky-300">
+                {language === 'bn' ? 'ইনবক্স পরিদর্শন' : 'Ghost Inbox'}
+              </span>
+            </div>
           </div>
-          <div className="truncate">
-            <span className="text-[13px] font-bold text-white block truncate leading-tight">
-              {displayUser?.displayName}
-            </span>
-            <span className={`text-[11px] block font-medium leading-tight mt-0.5 ${
-              ghostUser ? 'text-sky-300' : 'text-emerald-400'
-            }`}>
-              {ghostUser ? (language === 'bn' ? 'ইনবক্স পরিদর্শন' : 'Ghost Inbox') : t('online')}
-            </span>
+        ) : (
+          <div className="flex items-center gap-2.5 min-w-0">
+            <AppLogo className="w-8 h-8 shrink-0 md:hidden" />
+            <div className="min-w-0">
+              <h1 className="text-[17px] font-bold tracking-tight text-white truncate leading-none">
+                {t('appName')}
+              </h1>
+              <span className="text-[11px] text-emerald-400 font-medium md:hidden block mt-0.5 truncate">
+                {displayUser?.displayName}
+              </span>
+            </div>
           </div>
-        </div>
+        )}
 
-        {/* Right Action Icons */}
+        {/* Right Header Actions */}
         <div className="flex items-center gap-1 relative" ref={menuRef}>
-          {!ghostUser && onOpenRequests && (
-            <button
-              type="button"
-              onClick={onOpenRequests}
-              className="relative min-w-[38px] min-h-[38px] p-2 rounded-xl text-slate-300 hover:text-emerald-400 hover:bg-slate-800 transition cursor-pointer flex items-center justify-center"
-              title={language === 'bn' ? 'ফ্রেন্ডস ও রিকোয়েস্ট' : 'Friends & Requests'}
-            >
-              <UserCheck className="w-[18px] h-[18px]" />
-              {pendingRequestsCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-slate-950 text-[9px] font-extrabold flex items-center justify-center shadow">
-                  {pendingRequestsCount > 99 ? '99+' : pendingRequestsCount}
-                </span>
-              )}
-            </button>
-          )}
-
+          {/* Desktop Primary Compose Action (Mobile uses thumb-friendly Floating + Button) */}
           {!ghostUser && (
             <button
               type="button"
               onClick={onOpenNewChat}
-              className="min-w-[38px] min-h-[38px] p-2 rounded-xl text-slate-300 hover:text-emerald-400 hover:bg-slate-800 transition cursor-pointer flex items-center justify-center"
+              className="hidden md:flex min-w-[38px] min-h-[38px] p-2 rounded-xl text-slate-300 hover:text-emerald-400 hover:bg-slate-800 transition cursor-pointer items-center justify-center"
               title={t('newChatTooltip')}
             >
               <MessageSquarePlus className="w-[18px] h-[18px]" />
+            </button>
+          )}
+
+          {/* Mobile Avatar Shortcut to Profile */}
+          {!ghostUser && (
+            <button
+              type="button"
+              onClick={onOpenProfile}
+              className="md:hidden relative p-1 rounded-full hover:bg-slate-800/70 transition cursor-pointer"
+              title={t('openProfileTooltip')}
+            >
+              <img
+                src={
+                  displayUser?.photoURL ||
+                  generateInitialAvatarDataUrl(displayUser?.displayName || displayUser?.email || 'A', {
+                    seed: displayUser?.userId,
+                  })
+                }
+                alt={displayUser?.displayName || 'User'}
+                className="w-8 h-8 rounded-full object-cover border border-slate-700 bg-slate-800"
+              />
+              <span className="absolute bottom-1 right-1 w-2 h-2 bg-emerald-500 rounded-full border border-slate-900" />
             </button>
           )}
 
@@ -284,7 +304,7 @@ export function Sidebar({
           >
             <MoreVertical className="w-[18px] h-[18px]" />
             {!ghostUser && deviceAttentionCount > 0 && (
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-400" />
+              <span className="md:hidden absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-400" />
             )}
           </button>
 
@@ -324,7 +344,7 @@ export function Sidebar({
               </button>
 
               {/* Scan QR Code */}
-              {!ghostUser && onOpenQrScanner && (
+              {!ghostUser && features.enableQrScanner && onOpenQrScanner && (
                 <button
                   type="button"
                   onClick={() => {
@@ -339,17 +359,49 @@ export function Sidebar({
               )}
 
               {/* Share App Link */}
-              <button
-                type="button"
-                onClick={() => {
-                  setShowMenu(false);
-                  onOpenShare();
-                }}
-                className="w-full px-3.5 py-2.5 text-left text-[13px] text-slate-200 hover:bg-slate-800 hover:text-white flex items-center gap-2.5 cursor-pointer font-medium transition"
-              >
-                <Globe className="w-4 h-4 text-emerald-400" />
-                <span>{t('shareLinkBtn')}</span>
-              </button>
+              {features.enableProfileShare && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMenu(false);
+                    onOpenShare();
+                  }}
+                  className="w-full px-3.5 py-2.5 text-left text-[13px] text-slate-200 hover:bg-slate-800 hover:text-white flex items-center gap-2.5 cursor-pointer font-medium transition"
+                >
+                  <Globe className="w-4 h-4 text-emerald-400" />
+                  <span>{t('shareLinkBtn')}</span>
+                </button>
+              )}
+
+              {/* Support & Help Desk */}
+              {!ghostUser && features.enableSupportDesk && onOpenSupport && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMenu(false);
+                    onOpenSupport();
+                  }}
+                  className="w-full px-3.5 py-2.5 text-left text-[13px] text-slate-200 hover:bg-slate-800 hover:text-white flex items-center gap-2.5 cursor-pointer font-medium transition"
+                >
+                  <LifeBuoy className="w-4 h-4 text-amber-400" />
+                  <span>{language === 'bn' ? 'সাপোর্ট ও রিপোর্ট' : 'Support Desk'}</span>
+                </button>
+              )}
+
+              {/* About Anomah Chat */}
+              {features.enableAboutPage && onOpenAbout && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMenu(false);
+                    onOpenAbout();
+                  }}
+                  className="w-full px-3.5 py-2.5 text-left text-[13px] text-slate-200 hover:bg-slate-800 hover:text-white flex items-center gap-2.5 cursor-pointer font-medium transition"
+                >
+                  <Info className="w-4 h-4 text-emerald-400" />
+                  <span>{language === 'bn' ? 'অ্যাপ সম্পর্কে (About)' : 'About Anomah Chat'}</span>
+                </button>
+              )}
 
               {/* Super Admin Console */}
               {isSuperAdmin(user?.email) && Boolean(firebaseUser?.emailVerified) && onOpenAdmin && (
@@ -411,26 +463,31 @@ export function Sidebar({
         </div>
 
         {/* Segmented Filter Tabs */}
-        <div className="flex bg-slate-950/60 p-1 rounded-xl border border-slate-800/80 text-xs">
-          {(['all', 'direct', 'group'] as const).map((tag) => (
-            <button
-              key={tag}
-              type="button"
-              onClick={() => setFilter(tag)}
-              className={`flex-1 py-1.5 rounded-lg font-medium transition cursor-pointer text-center ${
-                filter === tag
-                  ? 'bg-slate-800 text-white font-semibold shadow-xs'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              {tag === 'all' ? t('filterAll') : tag === 'direct' ? t('filterDirect') : t('filterGroup')}
-            </button>
-          ))}
-        </div>
+        {features.allowChatFilterTabs && (
+          <div className="flex bg-slate-950/60 p-1 rounded-xl border border-slate-800/80 text-xs">
+            {(['all', 'direct', 'group'] as const).map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                onClick={() => setFilter(tag)}
+                className={`flex-1 py-1.5 rounded-lg font-medium transition cursor-pointer text-center ${
+                  filter === tag
+                    ? 'bg-slate-800 text-white font-semibold shadow-xs'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {tag === 'all' ? t('filterAll') : tag === 'direct' ? t('filterDirect') : t('filterGroup')}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Conversations List */}
-      <div className="flex-1 overflow-y-auto divide-y divide-slate-800/20">
+      <div
+        id="sidebar-chat-list"
+        className="flex-1 overflow-y-auto divide-y divide-slate-800/20 pb-24 md:pb-2"
+      >
         {filteredChats.length === 0 ? (
           <div className="p-8 text-center text-slate-500 flex flex-col items-center justify-center h-full">
             <div className="w-12 h-12 rounded-full bg-slate-800/60 flex items-center justify-center text-slate-400 mb-3">
@@ -476,7 +533,7 @@ export function Sidebar({
                 onClick={() => onSelectChat(chat.id)}
                 className={`group flex items-center gap-3 px-3.5 py-3 transition cursor-pointer ${
                   isActive
-                    ? 'bg-slate-800/90 text-white'
+                    ? 'chat-list-item-active text-white'
                     : 'hover:bg-slate-800/45'
                 }`}
               >

@@ -229,8 +229,8 @@ export function UpdateModal({ release, onClose, isManualCheck = false }: UpdateM
           </h2>
           <p className="text-xs text-slate-400">
             {language === 'bn'
-              ? 'আনমাহ্ মেসেঞ্জারের নতুন আপডেট প্রকাশ করা হয়েছে।'
-              : 'A new version of Anomah Messenger is ready to install.'}
+              ? 'Anomah Chat-এর নতুন আপডেট প্রকাশ করা হয়েছে।'
+              : 'A new version of Anomah Chat is ready to install.'}
           </p>
 
           <div className="flex items-center justify-center gap-2 mt-2 text-xs text-slate-400 font-mono">

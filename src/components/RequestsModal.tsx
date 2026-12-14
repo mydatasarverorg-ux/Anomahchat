@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   acceptFriendRequest,
   blockUser,
@@ -8,6 +8,7 @@ import {
   unfriendUser,
 } from '../services/chatService';
 import { useLanguage } from '../context/LanguageContext';
+import { usePlatform } from '../context/PlatformContext';
 import { useModalHistory } from '../hooks/useModalHistory';
 import { generateInitialAvatarDataUrl } from '../utils/avatarUtils';
 import type { Friendship, UserProfile } from '../types/chat';
@@ -61,6 +62,7 @@ export function RequestsModal({
   onOpenNewChat,
 }: RequestsModalProps & { onOpenNewChat?: () => void }) {
   const { language } = useLanguage();
+  const { features } = usePlatform();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmUnfriendId, setConfirmUnfriendId] = useState<string | null>(null);
 
@@ -98,6 +100,12 @@ export function RequestsModal({
   const [tab, setTab] = useState<'incoming' | 'sent' | 'friends' | 'blocked'>(
     incoming.length > 0 ? 'incoming' : 'friends'
   );
+
+  useEffect(() => {
+    if (!features.allowUserBlocking && tab === 'blocked') {
+      setTab('friends');
+    }
+  }, [features.allowUserBlocking, tab]);
 
   const runAction = async (id: string, fn: () => Promise<void>) => {
     setBusyId(id);
@@ -141,8 +149,14 @@ export function RequestsModal({
         </div>
 
         {/* Quick Actions */}
-        {(onOpenQrScanner || onOpenNewChat) && (
-          <div className="grid grid-cols-2 gap-2 mb-3">
+        {((onOpenQrScanner && features.enableQrScanner) || onOpenNewChat) && (
+          <div
+            className={`grid ${
+              onOpenNewChat && onOpenQrScanner && features.enableQrScanner
+                ? 'grid-cols-2'
+                : 'grid-cols-1'
+            } gap-2 mb-3`}
+          >
             {onOpenNewChat && (
               <button
                 type="button"
@@ -156,7 +170,7 @@ export function RequestsModal({
                 <span>{language === 'bn' ? 'বন্ধু খুঁজুন' : 'Find Friends'}</span>
               </button>
             )}
-            {onOpenQrScanner && (
+            {onOpenQrScanner && features.enableQrScanner && (
               <button
                 type="button"
                 onClick={() => {
@@ -173,7 +187,11 @@ export function RequestsModal({
         )}
 
         {/* Tabs */}
-        <div className="grid grid-cols-4 p-1 bg-slate-950 border border-slate-800 rounded-xl text-[11px] font-semibold mb-3 gap-1">
+        <div
+          className={`grid ${
+            features.allowUserBlocking ? 'grid-cols-4' : 'grid-cols-3'
+          } p-1 bg-slate-950 border border-slate-800 rounded-xl text-[11px] font-semibold mb-3 gap-1`}
+        >
           <button
             type="button"
             onClick={() => setTab('incoming')}
@@ -210,18 +228,20 @@ export function RequestsModal({
               <span className="text-[10px] text-amber-400">({outgoing.length})</span>
             )}
           </button>
-          <button
-            type="button"
-            onClick={() => setTab('blocked')}
-            className={`py-1.5 px-1 rounded-lg transition cursor-pointer flex items-center justify-center gap-1 ${
-              tab === 'blocked' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <span>{language === 'bn' ? 'ব্লকড' : 'Blocked'}</span>
-            {blocked.length > 0 && (
-              <span className="text-[10px] text-rose-400">({blocked.length})</span>
-            )}
-          </button>
+          {features.allowUserBlocking && (
+            <button
+              type="button"
+              onClick={() => setTab('blocked')}
+              className={`py-1.5 px-1 rounded-lg transition cursor-pointer flex items-center justify-center gap-1 ${
+                tab === 'blocked' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <span>{language === 'bn' ? 'ব্লকড' : 'Blocked'}</span>
+              {blocked.length > 0 && (
+                <span className="text-[10px] text-rose-400">({blocked.length})</span>
+              )}
+            </button>
+          )}
         </div>
 
         {/* List Body */}
@@ -286,15 +306,17 @@ export function RequestsModal({
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => runAction(f.id, () => blockUser(currentUser, other))}
-                        className="p-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-xs cursor-pointer transition"
-                        title={language === 'bn' ? 'ব্লক করুন' : 'Block'}
-                      >
-                        <ShieldBan className="w-3.5 h-3.5" />
-                      </button>
+                      {features.allowUserBlocking && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => runAction(f.id, () => blockUser(currentUser, other))}
+                          className="p-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-xs cursor-pointer transition"
+                          title={language === 'bn' ? 'ব্লক করুন' : 'Block'}
+                        >
+                          <ShieldBan className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -351,28 +373,32 @@ export function RequestsModal({
                         >
                           <MessageSquare className="w-3.5 h-3.5" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onOpenChatWithFriend(other, 'audio');
-                            onClose();
-                          }}
-                          className="p-2 rounded-xl bg-slate-800 hover:bg-emerald-600 text-slate-300 hover:text-white transition cursor-pointer"
-                          title={language === 'bn' ? 'অডিও কল' : 'Audio Call'}
-                        >
-                          <Phone className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onOpenChatWithFriend(other, 'video');
-                            onClose();
-                          }}
-                          className="p-2 rounded-xl bg-slate-800 hover:bg-emerald-600 text-slate-300 hover:text-white transition cursor-pointer"
-                          title={language === 'bn' ? 'ভিডিও কল' : 'Video Call'}
-                        >
-                          <Video className="w-3.5 h-3.5" />
-                        </button>
+                        {features.enableAudioCalls && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onOpenChatWithFriend(other, 'audio');
+                              onClose();
+                            }}
+                            className="p-2 rounded-xl bg-slate-800 hover:bg-emerald-600 text-slate-300 hover:text-white transition cursor-pointer"
+                            title={language === 'bn' ? 'অডিও কল' : 'Audio Call'}
+                          >
+                            <Phone className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {features.enableVideoCalls && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onOpenChatWithFriend(other, 'video');
+                              onClose();
+                            }}
+                            className="p-2 rounded-xl bg-slate-800 hover:bg-emerald-600 text-slate-300 hover:text-white transition cursor-pointer"
+                            title={language === 'bn' ? 'ভিডিও কল' : 'Video Call'}
+                          >
+                            <Video className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => setConfirmUnfriendId(isConfirming ? null : f.id)}
@@ -403,19 +429,21 @@ export function RequestsModal({
                           >
                             {language === 'bn' ? 'আনফ্রেন্ড' : 'Unfriend'}
                           </button>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() =>
-                              runAction(f.id, async () => {
-                                await blockUser(currentUser, other);
-                                setConfirmUnfriendId(null);
-                              })
-                            }
-                            className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold cursor-pointer"
-                          >
-                            {language === 'bn' ? 'ব্লক' : 'Block'}
-                          </button>
+                          {features.allowUserBlocking && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                runAction(f.id, async () => {
+                                  await blockUser(currentUser, other);
+                                  setConfirmUnfriendId(null);
+                                })
+                              }
+                              className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold cursor-pointer"
+                            >
+                              {language === 'bn' ? 'ব্লক' : 'Block'}
+                            </button>
+                          )}
                         </div>
                       </div>
                     )}

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useMemo } from 'react';
 import { isSafeImageMediaUrl } from '../utils/mediaUrl';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { usePlatform } from '../context/PlatformContext';
 import {
   subscribeToChatMessages,
   sendMessage,
@@ -78,6 +79,7 @@ export function ChatArea({
   const { user } = useAuth();
   const effectiveUser = ghostUser || user;
   const { language, t } = useLanguage();
+  const { features } = usePlatform();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputText, setInputText] = useState('');
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
@@ -157,9 +159,11 @@ export function ChatArea({
   const voice = useVoiceRecorder({
     chatId: chat.id,
     user,
-    disabled: isInteractionBlocked || Boolean(ghostUser),
+    disabled: isInteractionBlocked || Boolean(ghostUser) || !features.allowVoiceNotes,
     language,
     t,
+    maxDurationSeconds: features.maxVoiceNoteSeconds,
+    allowSounds: features.allowInAppSounds,
   });
 
   const partnerStatus = isPartnerDeleted
@@ -187,6 +191,8 @@ export function ChatArea({
   chatRef.current = chat;
   const ghostUserRef = useRef(ghostUser);
   ghostUserRef.current = ghostUser;
+  const allowInAppSoundsRef = useRef(features.allowInAppSounds);
+  allowInAppSoundsRef.current = features.allowInAppSounds;
   const messagesRef = useRef<ChatMessage[]>([]);
   const lastSoundMsgIdRef = useRef<string | null>(null);
   const initialMessagesLoadedRef = useRef(false);
@@ -224,7 +230,9 @@ export function ChatArea({
           !readByArr.includes(currentUser.userId)
         ) {
           lastSoundMsgIdRef.current = last.id;
-          sounds.playMessageReceived();
+          if (allowInAppSoundsRef.current) {
+            sounds.playMessageReceived();
+          }
         } else if (!initialMessagesLoadedRef.current) {
           lastSoundMsgIdRef.current = last.id;
         }
@@ -281,7 +289,7 @@ export function ChatArea({
   }, [messages.length]);
 
   const handleMessageTap = (msg: ChatMessage) => {
-    if (ghostUser) return;
+    if (ghostUser || !features.allowEmojiReactions) return;
     const now = Date.now();
     if (lastTapRef.current && lastTapRef.current.id === msg.id && now - lastTapRef.current.time < 350) {
       if (user) {
@@ -328,7 +336,8 @@ export function ChatArea({
     if (e) e.preventDefault();
     if (!inputText.trim() || !user || isInteractionBlocked) return;
 
-    const text = inputText;
+    const maxLen = Math.max(100, features.maxMessageLength || 2000);
+    const text = inputText.slice(0, maxLen);
     const currentReply = replyingTo;
     setInputText('');
     setReplyingTo(null);
@@ -349,7 +358,9 @@ export function ChatArea({
             }
           : undefined,
       });
-      sounds.playMessageSent();
+      if (features.allowInAppSounds) {
+        sounds.playMessageSent();
+      }
     } catch (err) {
       setInputText(text);
       setReplyingTo(currentReply);
@@ -365,7 +376,7 @@ export function ChatArea({
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !user || isInteractionBlocked) return;
+    if (!file || !user || isInteractionBlocked || !features.allowImageSharing) return;
     e.target.value = '';
     setSendError(null);
 
@@ -378,7 +389,9 @@ export function ChatArea({
         type: 'image',
         mediaUrl: compressedDataUrl,
       });
-      sounds.playMessageSent();
+      if (features.allowInAppSounds) {
+        sounds.playMessageSent();
+      }
     } catch (err) {
       console.error('Failed to process and send image:', err);
       setSendError(
@@ -597,73 +610,77 @@ export function ChatArea({
 
           {!ghostUser && chat.type === 'direct' && partnerId && (
             <>
-              <button
-                disabled={isInteractionBlocked}
-                onClick={() => {
-                  if (isInteractionBlocked) return;
-                  onStartCall({
-                    active: true,
-                    chatId: chat.id,
-                    role: 'caller',
-                    type: 'audio',
-                    partnerId,
-                    recipientName: title,
-                    recipientPhoto: avatar,
-                    status: 'calling',
-                    isMuted: false,
-                    isVideoOff: true,
-                    durationSeconds: 0,
-                  });
-                }}
-                className={`p-2 rounded-xl transition ${
-                  isInteractionBlocked
-                    ? 'text-slate-600 opacity-40 cursor-not-allowed'
-                    : 'text-slate-400 hover:text-emerald-400 hover:bg-slate-800 cursor-pointer'
-                }`}
-                title={
-                  isPartnerDeleted
-                    ? t('deletedAccountCallDisabled')
-                    : isInteractionBlocked
-                    ? t('callDisabledUserSuspended')
-                    : t('audioCall')
-                }
-              >
-                <Phone className="w-4 h-4" />
-              </button>
+              {features.enableAudioCalls && (
+                <button
+                  disabled={isInteractionBlocked}
+                  onClick={() => {
+                    if (isInteractionBlocked) return;
+                    onStartCall({
+                      active: true,
+                      chatId: chat.id,
+                      role: 'caller',
+                      type: 'audio',
+                      partnerId,
+                      recipientName: title,
+                      recipientPhoto: avatar,
+                      status: 'calling',
+                      isMuted: false,
+                      isVideoOff: true,
+                      durationSeconds: 0,
+                    });
+                  }}
+                  className={`p-2 rounded-xl transition ${
+                    isInteractionBlocked
+                      ? 'text-slate-600 opacity-40 cursor-not-allowed'
+                      : 'text-slate-400 hover:text-emerald-400 hover:bg-slate-800 cursor-pointer'
+                  }`}
+                  title={
+                    isPartnerDeleted
+                      ? t('deletedAccountCallDisabled')
+                      : isInteractionBlocked
+                      ? t('callDisabledUserSuspended')
+                      : t('audioCall')
+                  }
+                >
+                  <Phone className="w-4 h-4" />
+                </button>
+              )}
 
-              <button
-                disabled={isInteractionBlocked}
-                onClick={() => {
-                  if (isInteractionBlocked) return;
-                  onStartCall({
-                    active: true,
-                    chatId: chat.id,
-                    role: 'caller',
-                    type: 'video',
-                    partnerId,
-                    recipientName: title,
-                    recipientPhoto: avatar,
-                    status: 'calling',
-                    isMuted: false,
-                    isVideoOff: false,
-                    durationSeconds: 0,
-                  });
-                }}
-                className={`p-2 rounded-xl transition ${
-                  isInteractionBlocked
-                    ? 'text-slate-600 opacity-40 cursor-not-allowed'
-                    : 'text-slate-400 hover:text-emerald-400 hover:bg-slate-800 cursor-pointer'
-                }`}
-                title={
-                  isPartnerDeleted
-                    ? t('deletedAccountCallDisabled')
-                    : isInteractionBlocked
-                    ? t('callDisabledUserSuspended')
-                    : t('videoCall')
-                }
-              >
-                <Video className="w-4 h-4" />
-              </button>
+              {features.enableVideoCalls && (
+                <button
+                  disabled={isInteractionBlocked}
+                  onClick={() => {
+                    if (isInteractionBlocked) return;
+                    onStartCall({
+                      active: true,
+                      chatId: chat.id,
+                      role: 'caller',
+                      type: 'video',
+                      partnerId,
+                      recipientName: title,
+                      recipientPhoto: avatar,
+                      status: 'calling',
+                      isMuted: false,
+                      isVideoOff: false,
+                      durationSeconds: 0,
+                    });
+                  }}
+                  className={`p-2 rounded-xl transition ${
+                    isInteractionBlocked
+                      ? 'text-slate-600 opacity-40 cursor-not-allowed'
+                      : 'text-slate-400 hover:text-emerald-400 hover:bg-slate-800 cursor-pointer'
+                  }`}
+                  title={
+                    isPartnerDeleted
+                      ? t('deletedAccountCallDisabled')
+                      : isInteractionBlocked
+                      ? t('callDisabledUserSuspended')
+                      : t('videoCall')
+                  }
+                >
+                  <Video className="w-4 h-4" />
+                </button>
+              )}
             </>
           )}
 
@@ -724,7 +741,7 @@ export function ChatArea({
                       </button>
                     )}
 
-                    {partnerId && partnerId !== user?.userId && (
+                    {features.allowUserReports && partnerId && partnerId !== user?.userId && (
                       <button
                         onClick={() => {
                           setShowHeaderMenu(false);
@@ -742,16 +759,18 @@ export function ChatArea({
                       </button>
                     )}
 
-                    <button
-                      onClick={() => {
-                        setShowHeaderMenu(false);
-                        setShowDeleteChatConfirm(true);
-                      }}
-                      className="w-full px-4 py-2 text-left text-xs text-red-400 hover:bg-red-500/15 flex items-center gap-2 cursor-pointer font-medium transition"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                      <span>{t('deleteConversationMenu')}</span>
-                    </button>
+                    {features.allowDeleteConversation && (
+                      <button
+                        onClick={() => {
+                          setShowHeaderMenu(false);
+                          setShowDeleteChatConfirm(true);
+                        }}
+                        className="w-full px-4 py-2 text-left text-xs text-red-400 hover:bg-red-500/15 flex items-center gap-2 cursor-pointer font-medium transition"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                        <span>{t('deleteConversationMenu')}</span>
+                      </button>
+                    )}
                   </>
                 )}
               </div>
@@ -835,8 +854,11 @@ export function ChatArea({
                   !ghostUser &&
                   chat.type === 'direct' &&
                   partnerId &&
-                  !isInteractionBlocked
+                  !isInteractionBlocked &&
+                  (features.enableAudioCalls || features.enableVideoCalls)
                     ? (callType) => {
+                        if (callType === 'audio' && !features.enableAudioCalls) return;
+                        if (callType === 'video' && !features.enableVideoCalls) return;
                         onStartCall({
                           active: true,
                           chatId: chat.id,
@@ -1066,28 +1088,33 @@ export function ChatArea({
           onSubmit={handleSend}
           className="px-3.5 py-2.5 bg-slate-900/95 border-t border-slate-800/80 flex items-center gap-2 shrink-0"
         >
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="min-w-[40px] min-h-[40px] p-2 text-slate-400 hover:text-emerald-400 rounded-full hover:bg-slate-800 transition cursor-pointer flex items-center justify-center shrink-0"
-            title={t('imageLabel')}
-          >
-            <Paperclip className="w-[18px] h-[18px]" />
-          </button>
-          <input
-            type="file"
-            ref={fileInputRef}
-            onChange={handleFileChange}
-            accept="image/*"
-            className="hidden"
-          />
+          {features.allowImageSharing && (
+            <>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="min-w-[40px] min-h-[40px] p-2 text-slate-400 hover:text-emerald-400 rounded-full hover:bg-slate-800 transition cursor-pointer flex items-center justify-center shrink-0"
+                title={t('imageLabel')}
+              >
+                <Paperclip className="w-[18px] h-[18px]" />
+              </button>
+              <input
+                type="file"
+                ref={fileInputRef}
+                onChange={handleFileChange}
+                accept="image/*"
+                className="hidden"
+              />
+            </>
+          )}
 
           <div className="relative flex-1">
             <input
               type="text"
+              maxLength={features.maxMessageLength}
               placeholder={t('messagePlaceholder')}
               value={inputText}
-              onChange={(e) => setInputText(e.target.value)}
+              onChange={(e) => setInputText(e.target.value.slice(0, features.maxMessageLength))}
               className="w-full min-h-[42px] pl-4 pr-10 py-2 bg-slate-800/80 border border-slate-700/60 rounded-2xl text-[13.5px] sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/80 transition"
             />
             <button
@@ -1105,7 +1132,7 @@ export function ChatArea({
                     key={emoji}
                     type="button"
                     onClick={() => {
-                      setInputText((prev) => prev + emoji);
+                      setInputText((prev) => (prev + emoji).slice(0, features.maxMessageLength));
                       setShowEmojiPicker(false);
                     }}
                     className="p-1.5 hover:scale-125 transition text-base cursor-pointer"
@@ -1117,10 +1144,11 @@ export function ChatArea({
             )}
           </div>
 
-          {inputText.trim() ? (
+          {inputText.trim() || !features.allowVoiceNotes ? (
             <button
               type="submit"
-              className="min-w-[42px] min-h-[42px] p-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-full shadow-xs transition cursor-pointer flex items-center justify-center shrink-0 active:scale-[0.96]"
+              disabled={!inputText.trim()}
+              className="min-w-[42px] min-h-[42px] p-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white rounded-full shadow-xs transition cursor-pointer flex items-center justify-center shrink-0 active:scale-[0.96]"
               title={t('sendTooltip')}
             >
               <Send className="w-[18px] h-[18px]" />

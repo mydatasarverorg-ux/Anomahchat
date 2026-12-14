@@ -21,6 +21,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
+import { usePlatform } from '../context/PlatformContext';
 import { useModalHistory } from '../hooks/useModalHistory';
 import { generateInitialAvatarDataUrl } from '../utils/avatarUtils';
 import type {
@@ -67,6 +68,7 @@ export const GroupInfoModal: React.FC<GroupInfoModalProps> = ({
   onOpenGroupShareQR,
 }) => {
   const { t, language } = useLanguage();
+  const { features } = usePlatform();
 
   const [searchMemberQuery, setSearchMemberQuery] = useState('');
   const [isEditingTitle, setIsEditingTitle] = useState(false);
@@ -282,6 +284,15 @@ export const GroupInfoModal: React.FC<GroupInfoModalProps> = ({
       if (next[target.userId]) {
         delete next[target.userId];
       } else {
+        const currentTotal = (chat.participantIds?.length || 0) + Object.keys(next).length;
+        if (currentTotal >= features.maxGroupMembers) {
+          setActionError(
+            language === 'bn'
+              ? `একটি গ্রুপে সর্বোচ্চ ${features.maxGroupMembers} জন সদস্য থাকতে পারবেন।`
+              : `Maximum ${features.maxGroupMembers} members allowed per group.`
+          );
+          return prev;
+        }
         next[target.userId] = target;
       }
       return next;
@@ -395,7 +406,7 @@ export const GroupInfoModal: React.FC<GroupInfoModalProps> = ({
               </span>
             </div>
 
-            {isEditingTitle && isCurrentUserAdmin ? (
+            {isEditingTitle && isCurrentUserAdmin && features.allowGroupInfoEditing ? (
               <div className="flex items-center gap-2 w-full max-w-xs justify-center mb-1">
                 <input
                   type="text"
@@ -421,7 +432,7 @@ export const GroupInfoModal: React.FC<GroupInfoModalProps> = ({
                 <h4 className="text-base font-bold text-white truncate max-w-[280px]">
                   {chat.name || t('filterGroup')}
                 </h4>
-                {isCurrentUserAdmin && (
+                {isCurrentUserAdmin && features.allowGroupInfoEditing && (
                   <button
                     onClick={() => setIsEditingTitle(true)}
                     className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer opacity-70 group-hover:opacity-100"
@@ -468,7 +479,7 @@ export const GroupInfoModal: React.FC<GroupInfoModalProps> = ({
 
             {/* Quick Share Group QR + Admin Privacy Settings */}
             <div className="flex flex-wrap items-center justify-center gap-2 mt-3">
-              {onOpenGroupShareQR && isPublic && (
+              {onOpenGroupShareQR && isPublic && features.enableProfileShare && (
                 <button
                   type="button"
                   onClick={() => {
@@ -481,7 +492,7 @@ export const GroupInfoModal: React.FC<GroupInfoModalProps> = ({
                   <span>{language === 'bn' ? 'গ্রুপ QR ও লিংক' : 'Share Group QR'}</span>
                 </button>
               )}
-              {isCurrentUserAdmin && (
+              {isCurrentUserAdmin && features.allowGroupInfoEditing && (
                 <button
                   type="button"
                   onClick={() => setShowPrivacySettings(!showPrivacySettings)}
@@ -495,7 +506,7 @@ export const GroupInfoModal: React.FC<GroupInfoModalProps> = ({
           </div>
 
           {/* Admin Privacy Settings Tray */}
-          {showPrivacySettings && isCurrentUserAdmin && (
+          {showPrivacySettings && isCurrentUserAdmin && features.allowGroupInfoEditing && (
             <div className="p-4 rounded-2xl bg-slate-950 border border-sky-500/40 space-y-3 animate-in slide-in-from-top-2">
               <div className="flex items-center justify-between border-b border-slate-800 pb-2">
                 <span className="text-xs font-bold text-sky-400">
@@ -524,7 +535,7 @@ export const GroupInfoModal: React.FC<GroupInfoModalProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2 text-xs">
+              <div className={`grid ${features.allowPublicGroups ? 'grid-cols-2' : 'grid-cols-1'} gap-2 text-xs`}>
                 <button
                   type="button"
                   onClick={() => setEditVisibility('private')}
@@ -537,18 +548,20 @@ export const GroupInfoModal: React.FC<GroupInfoModalProps> = ({
                   <Lock className="w-3.5 h-3.5" />
                   <span>{language === 'bn' ? 'প্রাইভেট' : 'Private'}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setEditVisibility('public')}
-                  className={`py-2 px-3 rounded-xl border font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
-                    editVisibility === 'public'
-                      ? 'bg-sky-500/15 border-sky-500/50 text-sky-300'
-                      : 'bg-slate-900 border-slate-800 text-slate-400'
-                  }`}
-                >
-                  <Globe className="w-3.5 h-3.5" />
-                  <span>{language === 'bn' ? 'পাবলিক' : 'Public'}</span>
-                </button>
+                {features.allowPublicGroups && (
+                  <button
+                    type="button"
+                    onClick={() => setEditVisibility('public')}
+                    className={`py-2 px-3 rounded-xl border font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
+                      editVisibility === 'public'
+                        ? 'bg-sky-500/15 border-sky-500/50 text-sky-300'
+                        : 'bg-slate-900 border-slate-800 text-slate-400'
+                    }`}
+                  >
+                    <Globe className="w-3.5 h-3.5" />
+                    <span>{language === 'bn' ? 'পাবলিক' : 'Public'}</span>
+                  </button>
+                )}
               </div>
 
               {editVisibility === 'public' && (
@@ -600,7 +613,7 @@ export const GroupInfoModal: React.FC<GroupInfoModalProps> = ({
           )}
 
           {/* Pending Public Join Requests (Admin Only) */}
-          {isCurrentUserAdmin && joinRequests.length > 0 && (
+          {isCurrentUserAdmin && features.allowGroupJoinRequests && joinRequests.length > 0 && (
             <div className="p-3.5 rounded-2xl bg-amber-950/20 border border-amber-500/30 space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
@@ -913,7 +926,7 @@ export const GroupInfoModal: React.FC<GroupInfoModalProps> = ({
                             onClick={(e) => e.stopPropagation()}
                             className="absolute right-0 top-8 z-30 w-44 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl py-1 animate-in fade-in"
                           >
-                            {!isMemberAdmin ? (
+                            {features.allowGroupAdminManagement && (!isMemberAdmin ? (
                               <button
                                 onClick={() => handleMakeAdmin(uid)}
                                 className="w-full px-3 py-2 text-left text-xs text-emerald-300 hover:bg-emerald-500/15 flex items-center gap-2 cursor-pointer font-medium transition"
@@ -931,7 +944,7 @@ export const GroupInfoModal: React.FC<GroupInfoModalProps> = ({
                                   <span>{t('dismissAdminAction')}</span>
                                 </button>
                               )
-                            )}
+                            ))}
 
                             {!isMemberCreator && (
                               <button

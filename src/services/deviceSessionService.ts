@@ -45,6 +45,13 @@ export const DEFAULT_SECURITY_SETTINGS: AppSecuritySettings = {
 export const DEFAULT_PUBLIC_AUTH_FLAGS: PublicAuthFlags = {
   enableMagicLinkLogin: false,
   enableQrDeviceApproval: true,
+  allowNewSignups: true,
+  enableGoogleSignIn: true,
+  enableEmailPasswordSignIn: true,
+  enablePwaInstallPrompt: true,
+  maintenanceMode: false,
+  maintenanceMessageEn: '',
+  maintenanceMessageBn: '',
   updatedAt: '',
 };
 
@@ -270,16 +277,31 @@ export async function fetchApproxLocation(): Promise<string | null> {
   }
 }
 
+function normalizePublicAuthFlags(
+  data: Partial<PublicAuthFlags> | undefined | null
+): PublicAuthFlags {
+  if (!data) return DEFAULT_PUBLIC_AUTH_FLAGS;
+  return {
+    enableMagicLinkLogin: data.enableMagicLinkLogin === true,
+    enableQrDeviceApproval: data.enableQrDeviceApproval !== false,
+    allowNewSignups: data.allowNewSignups !== false,
+    enableGoogleSignIn: data.enableGoogleSignIn !== false,
+    enableEmailPasswordSignIn: data.enableEmailPasswordSignIn !== false,
+    enablePwaInstallPrompt: data.enablePwaInstallPrompt !== false,
+    maintenanceMode: data.maintenanceMode === true,
+    maintenanceMessageEn:
+      typeof data.maintenanceMessageEn === 'string' ? data.maintenanceMessageEn.slice(0, 500) : '',
+    maintenanceMessageBn:
+      typeof data.maintenanceMessageBn === 'string' ? data.maintenanceMessageBn.slice(0, 500) : '',
+    updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : '',
+  };
+}
+
 export async function getPublicAuthFlags(): Promise<PublicAuthFlags> {
   try {
     const snap = await getDoc(doc(db, 'app_settings', 'public_flags'));
     if (!snap.exists()) return DEFAULT_PUBLIC_AUTH_FLAGS;
-    const data = snap.data() as Partial<PublicAuthFlags>;
-    return {
-      enableMagicLinkLogin: data.enableMagicLinkLogin === true,
-      enableQrDeviceApproval: data.enableQrDeviceApproval !== false,
-      updatedAt: data.updatedAt || '',
-    };
+    return normalizePublicAuthFlags(snap.data() as Partial<PublicAuthFlags>);
   } catch {
     return DEFAULT_PUBLIC_AUTH_FLAGS;
   }
@@ -295,12 +317,7 @@ export function subscribeToPublicAuthFlags(
         callback(DEFAULT_PUBLIC_AUTH_FLAGS);
         return;
       }
-      const data = snap.data() as Partial<PublicAuthFlags>;
-      callback({
-        enableMagicLinkLogin: data.enableMagicLinkLogin === true,
-        enableQrDeviceApproval: data.enableQrDeviceApproval !== false,
-        updatedAt: data.updatedAt || '',
-      });
+      callback(normalizePublicAuthFlags(snap.data() as Partial<PublicAuthFlags>));
     },
     () => {
       callback(DEFAULT_PUBLIC_AUTH_FLAGS);
@@ -468,7 +485,7 @@ export async function adminUpdateGlobalSecuritySettings(
     updatedBy: cleanAdmin,
   };
 
-  const publicFlagsPayload: PublicAuthFlags = {
+  const publicFlagsPayload: Partial<PublicAuthFlags> = {
     enableMagicLinkLogin: payload.enableMagicLinkLogin === true,
     enableQrDeviceApproval: payload.enableQrDeviceApproval !== false,
     updatedAt: nowIso,
@@ -477,7 +494,7 @@ export async function adminUpdateGlobalSecuritySettings(
   try {
     await Promise.all([
       setDoc(doc(db, 'app_settings', 'security'), payload),
-      setDoc(doc(db, 'app_settings', 'public_flags'), publicFlagsPayload),
+      setDoc(doc(db, 'app_settings', 'public_flags'), publicFlagsPayload, { merge: true }),
     ]);
     await writeSecurityAuditLog(
       'update_device_policy',
