@@ -1,5 +1,5 @@
 import type React from 'react';
-import { CheckCheck, Pause, Play, Phone, Video, PhoneIncoming, PhoneOutgoing, PhoneMissed } from 'lucide-react';
+import { CheckCheck, Download, Pause, Play, Phone, Video, PhoneIncoming, PhoneOutgoing, PhoneMissed } from 'lucide-react';
 import { usePlatform } from '../../context/PlatformContext';
 import type { ChatMessage, ChatRoom, DirectoryUser, UserProfile } from '../../types/chat';
 import { isSafeAudioMediaUrl, isSafeImageMediaUrl } from '../../utils/mediaUrl';
@@ -28,6 +28,7 @@ interface MessageBubbleProps {
   playVoiceNote: (messageId: string, url?: string) => void;
   formatAudioTime: (seconds?: number) => string;
   onPreviewImage: (url: string) => void;
+  onDownloadImage?: (url: string, msgId?: string) => void;
   onMessageTap: (msg: ChatMessage) => void;
   onTouchStart: (msg: ChatMessage, e: React.TouchEvent | React.MouseEvent) => void;
   onTouchEnd: () => void;
@@ -75,6 +76,7 @@ export function MessageBubble({
   playVoiceNote,
   formatAudioTime,
   onPreviewImage,
+  onDownloadImage,
   onMessageTap,
   onTouchStart,
   onTouchEnd,
@@ -135,6 +137,8 @@ export function MessageBubble({
     ? (msg.callerId || msg.senderId) === viewerId
     : isMine;
   const bubbleIsRight = isCallMessage ? isOutgoingCall : isMine;
+  const hasImageMedia = msg.type === 'image' && isSafeImageMediaUrl(msg.mediaUrl);
+  const isPureImageBubble = hasImageMedia && !msg.replyToId && !msg.text?.trim();
 
   const formatCallDurationLocalized = (secs?: number) => {
     const safe = Math.max(0, Math.round(secs || 0));
@@ -209,13 +213,19 @@ export function MessageBubble({
           onTouchEnd={onTouchEnd}
           onTouchMove={onTouchEnd}
           onContextMenu={(e) => onContextMenu(e, msg)}
-          className={`max-w-[85%] sm:max-w-md px-3.5 py-2.5 transition-all cursor-pointer shadow-xs relative select-text ${
-            bubbleIsRight
-              ? isCallMessage
-                ? 'bg-slate-800/95 text-slate-100 rounded-2xl rounded-tr-sm border border-emerald-500/30'
-                : 'bg-emerald-600 text-white rounded-2xl rounded-tr-sm'
-              : 'bg-slate-800/90 text-slate-100 rounded-2xl rounded-tl-sm border border-slate-700/50'
-          }`}
+          className={
+            isPureImageBubble
+              ? 'max-w-[78%] sm:max-w-sm p-0 bg-transparent border-0 shadow-none transition-all cursor-pointer relative select-none'
+              : `max-w-[85%] sm:max-w-md ${
+                  hasImageMedia ? 'p-1.5' : 'px-3.5 py-2.5'
+                } transition-all cursor-pointer shadow-xs relative select-text ${
+                  bubbleIsRight
+                    ? isCallMessage
+                      ? 'bg-slate-800/95 text-slate-100 rounded-2xl rounded-tr-sm border border-emerald-500/30'
+                      : 'bg-emerald-600 text-white rounded-2xl rounded-tr-sm'
+                    : 'bg-slate-800/90 text-slate-100 rounded-2xl rounded-tl-sm border border-slate-700/50'
+                }`
+          }
         >
           {msg.replyToId && (
             <div
@@ -237,8 +247,8 @@ export function MessageBubble({
             </div>
           )}
 
-          {msg.type === 'image' && isSafeImageMediaUrl(msg.mediaUrl) && (
-            <div className="mb-2 rounded-xl overflow-hidden cursor-pointer">
+          {hasImageMedia && (
+            <div className="relative rounded-2xl overflow-hidden cursor-pointer group/img shadow-md">
               <img
                 src={msg.mediaUrl}
                 alt="Shared media"
@@ -246,8 +256,39 @@ export function MessageBubble({
                   e.stopPropagation();
                   if (isSafeImageMediaUrl(msg.mediaUrl)) onPreviewImage(msg.mediaUrl);
                 }}
-                className="max-h-64 w-full object-cover hover:opacity-95 transition rounded-xl"
+                className="block w-auto h-auto max-w-full max-h-[340px] sm:max-h-[400px] object-contain hover:brightness-95 transition"
               />
+              {features.allowImageDownload !== false && onDownloadImage && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (isSafeImageMediaUrl(msg.mediaUrl)) onDownloadImage(msg.mediaUrl, msg.id);
+                  }}
+                  className="hidden sm:flex opacity-0 group-hover/img:opacity-100 absolute top-2 right-2 w-8 h-8 rounded-full bg-black/60 hover:bg-black/80 text-white items-center justify-center backdrop-blur-xs transition cursor-pointer shadow-sm"
+                  title={language === 'bn' ? 'ছবি ডাউনলোড করুন' : 'Download image'}
+                >
+                  <Download className="w-4 h-4" />
+                </button>
+              )}
+              {isPureImageBubble && (
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 via-black/25 to-transparent px-2.5 pt-6 pb-1.5 flex items-center justify-end gap-1 text-[10.5px] text-white tabular-nums drop-shadow-xs">
+                  {msg.isEdited && <span className="italic text-[10px] mr-0.5">{t('editedTag')}</span>}
+                  <span>
+                    {new Date(msg.createdAt).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </span>
+                  {isMine && (
+                    <CheckCheck
+                      className={`w-3.5 h-3.5 ${
+                        features.allowMessageSeenInfo && isReadByOther ? 'text-sky-300' : 'text-white/95'
+                      }`}
+                    />
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -447,28 +488,30 @@ export function MessageBubble({
               </p>
             ))}
 
-          <div
-            className={`flex items-center justify-end gap-1 mt-1 text-[10.5px] tabular-nums ${
-              bubbleIsRight && !isCallMessage ? 'text-emerald-100/75' : 'text-slate-400'
-            }`}
-          >
-            {msg.isEdited && <span className="italic text-[10px] mr-0.5">{t('editedTag')}</span>}
-            <span>
-              {new Date(msg.createdAt).toLocaleTimeString([], {
-                hour: '2-digit',
-                minute: '2-digit',
-              })}
-            </span>
-            {isMine && !isCallMessage && (
+          {!isPureImageBubble && (
+            <div
+              className={`flex items-center justify-end gap-1 mt-1 ${hasImageMedia ? 'px-1.5' : ''} text-[10.5px] tabular-nums ${
+                bubbleIsRight && !isCallMessage ? 'text-emerald-100/75' : 'text-slate-400'
+              }`}
+            >
+              {msg.isEdited && <span className="italic text-[10px] mr-0.5">{t('editedTag')}</span>}
               <span>
-                <CheckCheck
-                  className={`w-3.5 h-3.5 ${
-                    features.allowMessageSeenInfo && isReadByOther ? 'text-sky-300' : 'text-emerald-200'
-                  }`}
-                />
+                {new Date(msg.createdAt).toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
               </span>
-            )}
-          </div>
+              {isMine && !isCallMessage && (
+                <span>
+                  <CheckCheck
+                    className={`w-3.5 h-3.5 ${
+                      features.allowMessageSeenInfo && isReadByOther ? 'text-sky-300' : 'text-emerald-200'
+                    }`}
+                  />
+                </span>
+              )}
+            </div>
+          )}
 
           {features.allowEmojiReactions && msg.reactions && Object.keys(msg.reactions).length > 0 && (
             <div className="flex flex-wrap gap-1 mt-1.5 -mb-0.5">

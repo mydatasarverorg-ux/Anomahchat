@@ -1,6 +1,7 @@
-import { Copy, Flag, Info, Pencil, Reply, ShieldAlert, Trash2 } from 'lucide-react';
+import { Copy, Download, Flag, Info, Pencil, Reply, ShieldAlert, Trash2 } from 'lucide-react';
 import { usePlatform } from '../../context/PlatformContext';
 import type { ChatMessage, UserProfile } from '../../types/chat';
+import { isSafeImageMediaUrl } from '../../utils/mediaUrl';
 
 interface MessageContextMenuProps {
   message: ChatMessage;
@@ -18,6 +19,7 @@ interface MessageContextMenuProps {
   onEdit: (msg: ChatMessage) => void;
   onReport: (msg: ChatMessage) => void;
   onDelete: (msg: ChatMessage) => void;
+  onDownloadImage?: (msg: ChatMessage) => void;
   onClose: () => void;
 }
 
@@ -36,9 +38,15 @@ export function MessageContextMenu({
   onEdit,
   onReport,
   onDelete,
+  onDownloadImage,
   onClose,
 }: MessageContextMenuProps) {
   const { features } = usePlatform();
+  const canDownloadImage =
+    features.allowImageDownload !== false &&
+    message.type === 'image' &&
+    isSafeImageMediaUrl(message.mediaUrl) &&
+    Boolean(onDownloadImage);
 
   const canEditWithinWindow = (() => {
     if (!features.allowMessageEdit) return false;
@@ -50,6 +58,7 @@ export function MessageContextMenu({
 
   const hasStandardActions = Boolean(
     features.allowMessageReplies ||
+      canDownloadImage ||
       (features.allowMessageSeenInfo &&
         message.type !== 'call' &&
         (message.senderId === user?.userId || chatType === 'group')) ||
@@ -99,6 +108,18 @@ export function MessageContextMenu({
                   <span>{t('copyTextAction')}</span>
                 </button>
               )}
+              {canDownloadImage && onDownloadImage && (
+                <button
+                  onClick={() => {
+                    onDownloadImage(message);
+                    onClose();
+                  }}
+                  className="w-full px-3.5 py-2 text-left text-xs text-white hover:bg-slate-800 flex items-center gap-2.5 cursor-pointer transition font-medium"
+                >
+                  <Download className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>{language === 'bn' ? 'ছবি সেভ করুন' : 'Save Image'}</span>
+                </button>
+              )}
             </>
           ) : (
             <>
@@ -137,6 +158,19 @@ export function MessageContextMenu({
                 >
                   <Copy className="w-3.5 h-3.5 text-sky-400" />
                   <span>{t('copyTextAction')}</span>
+                </button>
+              )}
+
+              {canDownloadImage && onDownloadImage && (
+                <button
+                  onClick={() => {
+                    onDownloadImage(message);
+                    onClose();
+                  }}
+                  className="w-full px-3.5 py-2 text-left text-xs text-emerald-300 hover:bg-slate-800 flex items-center gap-2.5 cursor-pointer transition font-medium"
+                >
+                  <Download className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>{language === 'bn' ? 'ছবি সেভ করুন' : 'Save Image'}</span>
                 </button>
               )}
 

@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   AtSign,
   CheckCircle2,
+  Download,
   FileText,
   Inbox,
   Loader2,
@@ -22,6 +23,7 @@ import {
   Send,
   Settings2,
   Shield,
+  ShieldAlert,
   Sparkles,
   Star,
   Trash2,
@@ -33,6 +35,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { usePlatform } from '../context/PlatformContext';
 import { generateInitialAvatarDataUrl } from '../utils/avatarUtils';
 import { compressImageForChat } from '../utils/imageCompressor';
+import { downloadImageMedia } from '../utils/mediaDownload';
 import {
   ANOMAH_MAIL_DOMAIN,
   addMailAlias,
@@ -53,6 +56,7 @@ import {
   toggleMailStar,
   validateMailHandle,
 } from '../services/mailService';
+import { buildWallpaperReactStyle } from '../services/platformConfigService';
 import type {
   AnomahMail,
   CustomMailTemplate,
@@ -61,16 +65,27 @@ import type {
   MailFolder,
   MailHandleRecord,
   MailReply,
+  UserProfile,
 } from '../types/chat';
 
 interface MailWorkspaceProps {
   mails: AnomahMail[];
   friendships: Friendship[];
   onCloseMobile?: () => void;
+  ghostUser?: UserProfile | null;
+  onExitGhostMode?: () => void;
 }
 
-export function MailWorkspace({ mails, friendships, onCloseMobile }: MailWorkspaceProps) {
+export function MailWorkspace({
+  mails,
+  friendships,
+  onCloseMobile,
+  ghostUser,
+  onExitGhostMode,
+}: MailWorkspaceProps) {
   const { user } = useAuth();
+  const activeUser = ghostUser || user;
+  const isGhostReadOnly = Boolean(ghostUser);
   const { language } = useLanguage();
   const { features, activeInboxMailThemes, activeComposeMailTemplates } = usePlatform();
   const bn = language === 'bn';
@@ -82,7 +97,7 @@ export function MailWorkspace({ mails, friendships, onCloseMobile }: MailWorkspa
 
   // Claim Primary Handle State
   const [claimInput, setClaimInput] = useState(() =>
-    user ? suggestMailHandleFromProfile(user) : ''
+    activeUser ? suggestMailHandleFromProfile(activeUser) : ''
   );
   const [claimCheckMsg, setClaimCheckMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [claimBusy, setClaimBusy] = useState(false);
@@ -90,13 +105,13 @@ export function MailWorkspace({ mails, friendships, onCloseMobile }: MailWorkspa
   // Address & Alias Manager Modal
   const [showAddressManager, setShowAddressManager] = useState(false);
   const [newAliasInput, setNewAliasInput] = useState('');
-  const [primaryChangeInput, setPrimaryChangeInput] = useState(user?.primaryMailHandle || '');
+  const [primaryChangeInput, setPrimaryChangeInput] = useState(activeUser?.primaryMailHandle || '');
   const [addressBusy, setAddressBusy] = useState(false);
   const [addressMsg, setAddressMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Compose Modal State
   const [showCompose, setShowCompose] = useState(false);
-  const [fromHandle, setFromHandle] = useState(user?.primaryMailHandle || '');
+  const [fromHandle, setFromHandle] = useState(activeUser?.primaryMailHandle || '');
   const [toInput, setToInput] = useState('');
   const [recipientSuggestions, setRecipientSuggestions] = useState<MailHandleRecord[]>([]);
   const [searchingRecipients, setSearchingRecipients] = useState(false);
@@ -112,38 +127,45 @@ export function MailWorkspace({ mails, friendships, onCloseMobile }: MailWorkspa
 
   // Reply Thread State
   const [replyText, setReplyText] = useState('');
-  const [replyFromHandle, setReplyFromHandle] = useState(user?.primaryMailHandle || '');
+  const [replyFromHandle, setReplyFromHandle] = useState(activeUser?.primaryMailHandle || '');
   const [replyBusy, setReplyBusy] = useState(false);
   const [replyError, setReplyError] = useState<string | null>(null);
 
-  // Sync default handles when user updates
+  // Reset open thread & composer modals when switching inspected user
   useEffect(() => {
-    if (user?.primaryMailHandle) {
-      setFromHandle((prev) => prev || user.primaryMailHandle || '');
-      setReplyFromHandle((prev) => prev || user.primaryMailHandle || '');
-      setPrimaryChangeInput(user.primaryMailHandle);
-    } else if (user && !claimInput) {
-      setClaimInput(suggestMailHandleFromProfile(user));
+    setSelectedMailId(null);
+    setShowCompose(false);
+    setShowAddressManager(false);
+  }, [activeUser?.userId, isGhostReadOnly]);
+
+  // Sync default handles when activeUser updates
+  useEffect(() => {
+    if (activeUser?.primaryMailHandle) {
+      setFromHandle((prev) => prev || activeUser.primaryMailHandle || '');
+      setReplyFromHandle((prev) => prev || activeUser.primaryMailHandle || '');
+      setPrimaryChangeInput(activeUser.primaryMailHandle);
+    } else if (activeUser && !claimInput) {
+      setClaimInput(suggestMailHandleFromProfile(activeUser));
     }
-  }, [user?.primaryMailHandle, user?.userId]);
+  }, [activeUser?.primaryMailHandle, activeUser?.userId]);
 
   // Active Inbox Mail Theme (published by Super Admin)
   const activeInboxTheme = useMemo<CustomMailTemplate | null>(() => {
-    if (!user?.mailInboxThemeId) return null;
-    return activeInboxMailThemes.find((t) => t.id === user.mailInboxThemeId) || null;
-  }, [user?.mailInboxThemeId, activeInboxMailThemes]);
+    if (!activeUser?.mailInboxThemeId) return null;
+    return activeInboxMailThemes.find((t) => t.id === activeUser.mailInboxThemeId) || null;
+  }, [activeUser?.mailInboxThemeId, activeInboxMailThemes]);
 
   const myHandles = useMemo(() => {
-    if (!user?.primaryMailHandle) return [];
+    if (!activeUser?.primaryMailHandle) return [];
     const list: Array<{ handle: string; label: string; isPrimary: boolean; active: boolean }> = [
       {
-        handle: user.primaryMailHandle,
-        label: `${formatMailAddress(user.primaryMailHandle)} (${bn ? 'প্রাইমারি' : 'Primary'})`,
+        handle: activeUser.primaryMailHandle,
+        label: `${formatMailAddress(activeUser.primaryMailHandle)} (${bn ? 'প্রাইমারি' : 'Primary'})`,
         isPrimary: true,
         active: true,
       },
     ];
-    for (const a of user.mailAliases || []) {
+    for (const a of activeUser.mailAliases || []) {
       if (a.active) {
         list.push({
           handle: a.handle,
@@ -154,28 +176,28 @@ export function MailWorkspace({ mails, friendships, onCloseMobile }: MailWorkspa
       }
     }
     return list;
-  }, [user?.primaryMailHandle, user?.mailAliases, bn]);
+  }, [activeUser?.primaryMailHandle, activeUser?.mailAliases, bn]);
 
   const acceptedFriendUidSet = useMemo(() => {
-    if (features.allowMailFromNonFriends || !user) return null;
+    if (features.allowMailFromNonFriends || !activeUser) return null;
     const set = new Set<string>();
     for (const f of friendships) {
       if (f.status === 'accepted') {
         for (const uid of f.userIds) {
-          if (uid !== user.userId) set.add(uid);
+          if (uid !== activeUser.userId) set.add(uid);
         }
       }
     }
     return set;
-  }, [features.allowMailFromNonFriends, friendships, user?.userId]);
+  }, [features.allowMailFromNonFriends, friendships, activeUser?.userId]);
 
   // Recipient autocomplete lookup
   useEffect(() => {
-    if (!showCompose || !user) return;
+    if (isGhostReadOnly || !showCompose || !activeUser) return;
     let cancelled = false;
     const timer = setTimeout(async () => {
       setSearchingRecipients(true);
-      const list = await searchActiveMailHandles(toInput, user.userId, acceptedFriendUidSet);
+      const list = await searchActiveMailHandles(toInput, activeUser.userId, acceptedFriendUidSet);
       if (!cancelled) {
         setRecipientSuggestions(list);
         setSearchingRecipients(false);
@@ -185,10 +207,10 @@ export function MailWorkspace({ mails, friendships, onCloseMobile }: MailWorkspa
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [showCompose, toInput, user?.userId, acceptedFriendUidSet]);
+  }, [isGhostReadOnly, showCompose, toInput, activeUser?.userId, acceptedFriendUidSet]);
 
   const folderCounts = useMemo(() => {
-    if (!user) return { inbox: 0, inboxUnread: 0, sent: 0, starred: 0, trash: 0 };
+    if (!activeUser) return { inbox: 0, inboxUnread: 0, sent: 0, starred: 0, trash: 0 };
     let inbox = 0;
     let inboxUnread = 0;
     let sent = 0;
@@ -196,37 +218,37 @@ export function MailWorkspace({ mails, friendships, onCloseMobile }: MailWorkspa
     let trash = 0;
 
     for (const m of mails) {
-      const isTrashed = (m.trashedBy || []).includes(user.userId);
-      const isStarred = (m.starredBy || []).includes(user.userId);
+      const isTrashed = (m.trashedBy || []).includes(activeUser.userId);
+      const isStarred = (m.starredBy || []).includes(activeUser.userId);
       if (isTrashed) {
         trash += 1;
         continue;
       }
       if (isStarred) starred += 1;
-      if (m.recipientUid === user.userId) {
+      if (m.recipientUid === activeUser.userId) {
         inbox += 1;
         if (!m.readByRecipient) inboxUnread += 1;
       }
-      if (m.senderUid === user.userId) {
+      if (m.senderUid === activeUser.userId) {
         sent += 1;
       }
     }
     return { inbox, inboxUnread, sent, starred, trash };
-  }, [mails, user]);
+  }, [mails, activeUser]);
 
   const filteredMails = useMemo(() => {
-    if (!user) return [];
+    if (!activeUser) return [];
     const q = searchQuery.trim().toLowerCase();
     return mails.filter((m) => {
-      const isTrashed = (m.trashedBy || []).includes(user.userId);
-      const isStarred = (m.starredBy || []).includes(user.userId);
+      const isTrashed = (m.trashedBy || []).includes(activeUser.userId);
+      const isStarred = (m.starredBy || []).includes(activeUser.userId);
 
       if (folder === 'trash') {
         if (!isTrashed) return false;
       } else {
         if (isTrashed) return false;
-        if (folder === 'inbox' && m.recipientUid !== user.userId) return false;
-        if (folder === 'sent' && m.senderUid !== user.userId) return false;
+        if (folder === 'inbox' && m.recipientUid !== activeUser.userId) return false;
+        if (folder === 'sent' && m.senderUid !== activeUser.userId) return false;
         if (folder === 'starred' && !isStarred) return false;
       }
 
@@ -240,27 +262,31 @@ export function MailWorkspace({ mails, friendships, onCloseMobile }: MailWorkspa
         m.recipientName.toLowerCase().includes(q)
       );
     });
-  }, [mails, user, folder, searchQuery]);
+  }, [mails, activeUser, folder, searchQuery]);
 
   const selectedMail = useMemo(
     () => mails.find((m) => m.id === selectedMailId) || null,
     [mails, selectedMailId]
   );
 
-  // Mark read & subscribe to replies when mail opened
+  // Mark read (only when NOT in Ghost Read-Only Mode) & subscribe to replies when mail opened
   useEffect(() => {
-    if (!selectedMail || !user) {
+    if (!selectedMail || !activeUser) {
       setReplies([]);
       return;
     }
-    if (selectedMail.recipientUid === user.userId && !selectedMail.readByRecipient) {
+    if (
+      !isGhostReadOnly &&
+      selectedMail.recipientUid === activeUser.userId &&
+      !selectedMail.readByRecipient
+    ) {
       markMailRead(selectedMail.id);
     }
     const unsub = subscribeToMailReplies(selectedMail.id, setReplies);
     return () => unsub();
-  }, [selectedMail?.id, selectedMail?.readByRecipient, user?.userId]);
+  }, [selectedMail?.id, selectedMail?.readByRecipient, activeUser?.userId, isGhostReadOnly]);
 
-  if (!user) return null;
+  if (!activeUser) return null;
 
   const handleCheckAvailability = async (val: string) => {
     setClaimInput(val);
@@ -281,6 +307,7 @@ export function MailWorkspace({ mails, friendships, onCloseMobile }: MailWorkspa
   };
 
   const handleClaimPrimary = async () => {
+    if (isGhostReadOnly || !user) return;
     setClaimBusy(true);
     setClaimCheckMsg(null);
     try {
@@ -327,6 +354,7 @@ export function MailWorkspace({ mails, friendships, onCloseMobile }: MailWorkspa
 
   const handleSendMail = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isGhostReadOnly || !user) return;
     setComposeBusy(true);
     setComposeError(null);
     try {
@@ -363,7 +391,7 @@ export function MailWorkspace({ mails, friendships, onCloseMobile }: MailWorkspa
 
   const handleSendReply = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedMail || !replyText.trim()) return;
+    if (isGhostReadOnly || !user || !selectedMail || !replyText.trim()) return;
     setReplyBusy(true);
     setReplyError(null);
     try {
@@ -383,6 +411,7 @@ export function MailWorkspace({ mails, friendships, onCloseMobile }: MailWorkspa
   };
 
   const handleSelectInboxTheme = async (themeId: string | null) => {
+    if (isGhostReadOnly || !user) return;
     try {
       await updateDoc(doc(db, 'users', user.userId), { mailInboxThemeId: themeId });
       setAddressMsg({
@@ -397,8 +426,54 @@ export function MailWorkspace({ mails, friendships, onCloseMobile }: MailWorkspa
     }
   };
 
-  // STEP 1: Onboarding Gate if user has not claimed a @anomah.me address yet
-  if (!user.primaryMailHandle) {
+  // STEP 1: Onboarding Gate (or Read-Only Notice in Ghost Mode) if account has not claimed @anomah.me yet
+  if (!activeUser.primaryMailHandle) {
+    if (isGhostReadOnly) {
+      return (
+        <div className="flex-1 flex flex-col items-center justify-center p-6 bg-slate-950 chat-canvas-pattern overflow-y-auto">
+          <div className="w-full max-w-md bg-slate-900 border border-sky-500/30 rounded-3xl p-6 sm:p-7 shadow-2xl space-y-5 text-center">
+            <div className="w-12 h-12 rounded-2xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400 mx-auto">
+              <ShieldAlert className="w-6 h-6" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-white">
+                {bn
+                  ? `${activeUser.displayName} এখনো @anomah.me চালু করেননি`
+                  : `${activeUser.displayName} hasn't activated @anomah.me yet`}
+              </h2>
+              <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
+                {bn
+                  ? 'এই ইউজার এখনো নিজের কোনো @anomah.me মেইল আইডি তৈরি করেননি। গোস্ট মেইল মোড সম্পূর্ণ রিড-অনলি হওয়ায় এখান থেকে নতুন আইডি তৈরি করা হবে না।'
+                  : 'This user has not claimed an @anomah.me mail address yet. Ghost Mail Mode is strictly read-only.'}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              {onCloseMobile && (
+                <button
+                  type="button"
+                  onClick={onCloseMobile}
+                  className="md:hidden px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>{bn ? 'চ্যাটে ফিরুন' : 'Back to Chats'}</span>
+                </button>
+              )}
+              {onExitGhostMode && (
+                <button
+                  type="button"
+                  onClick={onExitGhostMode}
+                  className="px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>{bn ? 'অ্যাডমিন প্যানেলে ফিরুন' : 'Return to Admin'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-6 bg-slate-950 chat-canvas-pattern overflow-y-auto">
         <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-7 shadow-2xl space-y-5">
@@ -490,17 +565,15 @@ export function MailWorkspace({ mails, friendships, onCloseMobile }: MailWorkspa
 
   return (
     <div
-      className="flex-1 flex h-full overflow-hidden bg-slate-950"
+      className={`flex-1 flex h-full overflow-hidden bg-slate-950 ${
+        activeInboxTheme ? 'anomah-mail-themed' : ''
+      }`}
       style={
         activeInboxTheme
           ? {
               backgroundColor: activeInboxTheme.canvasBg,
               ...(activeInboxTheme.bannerImageUrl
-                ? {
-                    backgroundImage: `linear-gradient(rgba(0,0,0,0.55), rgba(0,0,0,0.55)), url("${activeInboxTheme.bannerImageUrl}")`,
-                    backgroundSize: 'cover',
-                    backgroundPosition: 'center',
-                  }
+                ? buildWallpaperReactStyle(activeInboxTheme.bannerImageUrl, 45, 'cover')
                 : {}),
             }
           : undefined
@@ -510,7 +583,11 @@ export function MailWorkspace({ mails, friendships, onCloseMobile }: MailWorkspa
       <div
         className={`${
           selectedMail ? 'hidden lg:flex' : 'flex'
-        } w-full lg:w-[360px] xl:w-[390px] shrink-0 flex-col border-r border-slate-800/80 bg-slate-900/95 h-full`}
+        } w-full lg:w-[360px] xl:w-[390px] shrink-0 flex-col border-r border-slate-800/80 h-full anomah-mail-pane ${
+          activeInboxTheme?.bannerImageUrl
+            ? 'bg-slate-900/75 backdrop-blur-md'
+            : 'bg-slate-900/95'
+        }`}
       >
         {/* Mail Header */}
         <div
@@ -540,37 +617,60 @@ export function MailWorkspace({ mails, friendships, onCloseMobile }: MailWorkspa
               <Mail className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <div className="text-sm font-bold text-white truncate">Anomah Mail</div>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-sm font-bold text-white truncate">Anomah Mail</span>
+                {isGhostReadOnly && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-sky-500/15 border border-sky-500/30 text-[10px] font-bold text-sky-400 truncate shrink-0">
+                    {bn ? `গোস্ট: ${activeUser.displayName}` : `Ghost: ${activeUser.displayName}`}
+                  </span>
+                )}
+              </div>
               <div className="text-[11px] font-mono text-emerald-400 truncate">
-                {formatMailAddress(user.primaryMailHandle)}
+                {formatMailAddress(activeUser.primaryMailHandle)}
               </div>
             </div>
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                setAddressMsg(null);
-                setShowAddressManager(true);
-              }}
-              className="p-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800/70 transition cursor-pointer"
-              title={bn ? 'এড্রেস, অ্যালিয়াস ও থিম' : 'Addresses, Aliases & Theme'}
-            >
-              <Settings2 className="w-4 h-4" />
-            </button>
-            {features.allowUserToUserMail && (
-              <button
-                type="button"
-                onClick={() => {
-                  setComposeError(null);
-                  setShowCompose(true);
-                }}
-                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>{bn ? 'লিখুন' : 'Compose'}</span>
-              </button>
+            {isGhostReadOnly ? (
+              onExitGhostMode && (
+                <button
+                  type="button"
+                  onClick={onExitGhostMode}
+                  className="px-2.5 py-1.5 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs font-bold flex items-center gap-1 transition cursor-pointer"
+                  title={bn ? 'অ্যাডমিন প্যানেলে ফিরুন' : 'Return to Admin'}
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>{bn ? 'ফিরুন' : 'Exit'}</span>
+                </button>
+              )
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddressMsg(null);
+                    setShowAddressManager(true);
+                  }}
+                  className="p-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800/70 transition cursor-pointer"
+                  title={bn ? 'এড্রেস, অ্যালিয়াস ও থিম' : 'Addresses, Aliases & Theme'}
+                >
+                  <Settings2 className="w-4 h-4" />
+                </button>
+                {features.allowUserToUserMail && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setComposeError(null);
+                      setShowCompose(true);
+                    }}
+                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{bn ? 'লিখুন' : 'Compose'}</span>
+                  </button>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -639,17 +739,21 @@ export function MailWorkspace({ mails, friendships, onCloseMobile }: MailWorkspa
                 {bn ? 'এই ফোল্ডারে কোনো মেইল নেই' : 'No mails in this folder'}
               </p>
               <p className="text-[11px] text-slate-500 mt-1">
-                {bn
+                {isGhostReadOnly
+                  ? bn
+                    ? 'এই ইউজারের এই ফোল্ডারে কোনো মেইল পাওয়া যায়নি।'
+                    : 'This user has no mails in this folder.'
+                  : bn
                   ? 'নতুন মেইল পাঠাতে ওপরের Compose বাটনে চাপুন।'
                   : 'Tap Compose above to send an @anomah.me mail.'}
               </p>
             </div>
           ) : (
             filteredMails.map((m) => {
-              const isIncoming = m.recipientUid === user.userId;
+              const isIncoming = m.recipientUid === activeUser.userId;
               const isUnread = isIncoming && !m.readByRecipient;
               const isSelected = selectedMailId === m.id;
-              const isStarred = (m.starredBy || []).includes(user.userId);
+              const isStarred = (m.starredBy || []).includes(activeUser.userId);
               const peerName = isIncoming ? m.senderName : m.recipientName;
               const peerAddr = isIncoming ? m.senderAddress : m.recipientAddress;
 
@@ -720,7 +824,11 @@ export function MailWorkspace({ mails, friendships, onCloseMobile }: MailWorkspa
       <div
         className={`${
           selectedMail ? 'flex' : 'hidden lg:flex'
-        } flex-1 flex-col h-full overflow-hidden bg-slate-950/90`}
+        } flex-1 flex-col h-full overflow-hidden anomah-mail-pane ${
+          activeInboxTheme?.bannerImageUrl
+            ? 'bg-slate-950/60 backdrop-blur-xs'
+            : 'bg-slate-950/90'
+        }`}
       >
         {!selectedMail ? (
           <div className="flex-1 flex flex-col items-center justify-center p-8 text-center select-none">
@@ -731,9 +839,13 @@ export function MailWorkspace({ mails, friendships, onCloseMobile }: MailWorkspa
               {bn ? 'একটি মেইল নির্বাচন করুন' : 'Select a Mail to Read'}
             </h3>
             <p className="text-xs text-slate-400 mt-1 max-w-sm">
-              {bn
-                ? `আপনার মেইল এড্রেস: ${formatMailAddress(user.primaryMailHandle)} — সুরক্ষিত @anomah.me ইনবক্স।`
-                : `Your mailbox: ${formatMailAddress(user.primaryMailHandle)} — isolated @anomah.me mail.`}
+              {isGhostReadOnly
+                ? bn
+                  ? `পরিদর্শনাধীন মেইলবক্স: ${formatMailAddress(activeUser.primaryMailHandle)} — রিড-অনলি গোস্ট মোড।`
+                  : `Inspecting mailbox: ${formatMailAddress(activeUser.primaryMailHandle)} — read-only ghost audit.`
+                : bn
+                ? `আপনার মেইল এড্রেস: ${formatMailAddress(activeUser.primaryMailHandle)} — সুরক্ষিত @anomah.me ইনবক্স।`
+                : `Your mailbox: ${formatMailAddress(activeUser.primaryMailHandle)} — isolated @anomah.me mail.`}
             </p>
           </div>
         ) : (
@@ -757,60 +869,69 @@ export function MailWorkspace({ mails, friendships, onCloseMobile }: MailWorkspa
               </div>
 
               <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() =>
-                    toggleMailStar(
-                      selectedMail.id,
-                      user.userId,
-                      !(selectedMail.starredBy || []).includes(user.userId)
-                    )
-                  }
-                  className="p-2 rounded-xl text-slate-300 hover:bg-slate-800 cursor-pointer"
-                  title={bn ? 'স্টার দিন' : 'Star'}
-                >
-                  <Star
-                    className={`w-4 h-4 ${
-                      (selectedMail.starredBy || []).includes(user.userId)
-                        ? 'text-amber-400 fill-amber-400'
-                        : 'text-slate-400'
-                    }`}
-                  />
-                </button>
-
-                {(selectedMail.trashedBy || []).includes(user.userId) ? (
+                {isGhostReadOnly ? (
+                  <span className="px-2.5 py-1 rounded-xl bg-sky-500/15 border border-sky-500/30 text-[11px] font-bold text-sky-400 flex items-center gap-1.5">
+                    <ShieldAlert className="w-3.5 h-3.5" />
+                    <span>{bn ? 'রিড-অনলি' : 'Read-Only'}</span>
+                  </span>
+                ) : (
                   <>
                     <button
                       type="button"
-                      onClick={() => moveMailToTrash(selectedMail.id, user.userId, false)}
-                      className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-400 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                      onClick={() =>
+                        toggleMailStar(
+                          selectedMail.id,
+                          activeUser.userId,
+                          !(selectedMail.starredBy || []).includes(activeUser.userId)
+                        )
+                      }
+                      className="p-2 rounded-xl text-slate-300 hover:bg-slate-800 cursor-pointer"
+                      title={bn ? 'স্টার দিন' : 'Star'}
                     >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>{bn ? 'ফিরান' : 'Restore'}</span>
+                      <Star
+                        className={`w-4 h-4 ${
+                          (selectedMail.starredBy || []).includes(activeUser.userId)
+                            ? 'text-amber-400 fill-amber-400'
+                            : 'text-slate-400'
+                        }`}
+                      />
                     </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await deleteMailForeverForUser(selectedMail.id, user.userId);
-                        setSelectedMailId(null);
-                      }}
-                      className="px-2.5 py-1.5 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 text-xs font-semibold cursor-pointer"
-                    >
-                      {bn ? 'স্থায়ী ডিলিট' : 'Delete Forever'}
-                    </button>
+
+                    {(selectedMail.trashedBy || []).includes(activeUser.userId) ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => moveMailToTrash(selectedMail.id, activeUser.userId, false)}
+                          className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-400 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>{bn ? 'ফিরান' : 'Restore'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await deleteMailForeverForUser(selectedMail.id, activeUser.userId);
+                            setSelectedMailId(null);
+                          }}
+                          className="px-2.5 py-1.5 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 text-xs font-semibold cursor-pointer"
+                        >
+                          {bn ? 'স্থায়ী ডিলিট' : 'Delete Forever'}
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await moveMailToTrash(selectedMail.id, activeUser.userId, true);
+                          setSelectedMailId(null);
+                        }}
+                        className="p-2 rounded-xl text-slate-400 hover:text-rose-400 hover:bg-slate-800 cursor-pointer"
+                        title={bn ? 'ট্র্যাশে পাঠান' : 'Move to Trash'}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
                   </>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await moveMailToTrash(selectedMail.id, user.userId, true);
-                      setSelectedMailId(null);
-                    }}
-                    className="p-2 rounded-xl text-slate-400 hover:text-rose-400 hover:bg-slate-800 cursor-pointer"
-                    title={bn ? 'ট্র্যাশে পাঠান' : 'Move to Trash'}
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
                 )}
               </div>
             </div>
@@ -883,12 +1004,30 @@ export function MailWorkspace({ mails, friendships, onCloseMobile }: MailWorkspa
                   </div>
 
                   {selectedMail.attachmentUrl && (
-                    <div className="pt-2">
+                    <div className="pt-2 space-y-2">
                       <img
                         src={selectedMail.attachmentUrl}
                         alt={selectedMail.attachmentName || 'Mail Attachment'}
                         className="max-h-72 rounded-xl border border-slate-800 object-contain bg-slate-950"
                       />
+                      {features.allowImageDownload !== false && (
+                        <div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void downloadImageMedia(
+                                selectedMail.attachmentUrl || '',
+                                selectedMail.attachmentName || `anomah-mail-${selectedMail.id}`,
+                                'pictures'
+                              );
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap"
+                          >
+                            <Download className="w-3.5 h-3.5 text-emerald-400" />
+                            <span>{language === 'bn' ? 'ছবি ডাউনলোড করুন' : 'Download Image'}</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -931,60 +1070,92 @@ export function MailWorkspace({ mails, friendships, onCloseMobile }: MailWorkspa
               ))}
             </div>
 
-            {/* Reply Composer */}
-            {features.allowUserToUserMail && (
-              <form
-                onSubmit={handleSendReply}
-                className="p-3 sm:p-4 border-t border-slate-800 bg-slate-900/95 space-y-2 shrink-0"
-              >
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="text-slate-400 flex items-center gap-1.5">
-                    <Reply className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>{bn ? 'রিপ্লাই পাঠান:' : 'Reply from:'}</span>
-                  </span>
-                  <select
-                    value={replyFromHandle}
-                    onChange={(e) => setReplyFromHandle(e.target.value)}
-                    className="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-[11px] font-mono text-emerald-400 focus:outline-none"
-                  >
-                    {myHandles.map((h) => (
-                      <option key={h.handle} value={h.handle}>
-                        {formatMailAddress(h.handle)}
-                      </option>
-                    ))}
-                  </select>
+            {/* Reply Composer or Ghost Read-Only Bar */}
+            {isGhostReadOnly ? (
+              <div className="p-3 bg-slate-900 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0 shadow-lg">
+                <div className="flex items-center gap-2.5 text-sky-400 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-sky-500/20 flex items-center justify-center shrink-0">
+                    <ShieldAlert className="w-4 h-4 text-sky-400" />
+                  </div>
+                  <div className="min-w-0">
+                    <span className="text-xs font-bold text-white block truncate">
+                      {bn
+                        ? `গোস্ট মেইল মোড: ${activeUser.displayName}-এর ইনবক্স পর্যবেক্ষণ`
+                        : `Ghost Mail Mode: Live Monitoring of ${activeUser.displayName}`}
+                    </span>
+                    <span className="text-[11px] text-slate-400 block truncate">
+                      {bn
+                        ? 'মেইলবক্স সম্পূর্ণ রিড-অনলি মোডে খোলা আছে। মেইল পড়া হিসেবে চিহ্নিত করা, রিপ্লাই পাঠানো বা ডিলিট করা নিষ্ক্রিয়।'
+                        : 'Mailbox is strictly in read-only audit mode. Marking read, replying, starring, and deleting are disabled.'}
+                    </span>
+                  </div>
                 </div>
-                {replyError && <p className="text-xs text-rose-400">{replyError}</p>}
-                <div className="flex items-end gap-2">
-                  <textarea
-                    rows={2}
-                    value={replyText}
-                    onChange={(e) => setReplyText(e.target.value)}
-                    maxLength={features.maxMailBodyLength}
-                    placeholder={bn ? 'রিপ্লাই লিখুন...' : 'Write a reply...'}
-                    className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 resize-none"
-                  />
+                {onExitGhostMode && (
                   <button
-                    type="submit"
-                    disabled={replyBusy || !replyText.trim()}
-                    className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+                    type="button"
+                    onClick={onExitGhostMode}
+                    className="px-3.5 py-1.5 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs font-bold cursor-pointer transition shadow flex items-center gap-1.5 shrink-0"
                   >
-                    {replyBusy ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Send className="w-4 h-4" />
-                    )}
-                    <span>{bn ? 'পাঠান' : 'Send'}</span>
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>{bn ? 'অ্যাডমিন প্যানেলে ফিরুন' : 'Exit Ghost Mode'}</span>
                   </button>
-                </div>
-              </form>
+                )}
+              </div>
+            ) : (
+              features.allowUserToUserMail && (
+                <form
+                  onSubmit={handleSendReply}
+                  className="p-3 sm:p-4 border-t border-slate-800 bg-slate-900/95 space-y-2 shrink-0"
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="text-slate-400 flex items-center gap-1.5">
+                      <Reply className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>{bn ? 'রিপ্লাই পাঠান:' : 'Reply from:'}</span>
+                    </span>
+                    <select
+                      value={replyFromHandle}
+                      onChange={(e) => setReplyFromHandle(e.target.value)}
+                      className="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-[11px] font-mono text-emerald-400 focus:outline-none"
+                    >
+                      {myHandles.map((h) => (
+                        <option key={h.handle} value={h.handle}>
+                          {formatMailAddress(h.handle)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {replyError && <p className="text-xs text-rose-400">{replyError}</p>}
+                  <div className="flex items-end gap-2">
+                    <textarea
+                      rows={2}
+                      value={replyText}
+                      onChange={(e) => setReplyText(e.target.value)}
+                      maxLength={features.maxMailBodyLength}
+                      placeholder={bn ? 'রিপ্লাই লিখুন...' : 'Write a reply...'}
+                      className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 resize-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={replyBusy || !replyText.trim()}
+                      className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+                    >
+                      {replyBusy ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Send className="w-4 h-4" />
+                      )}
+                      <span>{bn ? 'পাঠান' : 'Send'}</span>
+                    </button>
+                  </div>
+                </form>
+              )
             )}
           </>
         )}
       </div>
 
       {/* Compose Mail Modal */}
-      {showCompose && (
+      {!isGhostReadOnly && showCompose && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
           <form
             onSubmit={handleSendMail}
@@ -1195,7 +1366,7 @@ export function MailWorkspace({ mails, friendships, onCloseMobile }: MailWorkspa
       )}
 
       {/* Addresses, Aliases & Mail Inbox Theme Modal */}
-      {showAddressManager && (
+      {!isGhostReadOnly && user && showAddressManager && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
             <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between">
@@ -1238,7 +1409,7 @@ export function MailWorkspace({ mails, friendships, onCloseMobile }: MailWorkspa
                   </span>
                 </div>
                 <div className="text-sm font-mono font-bold text-white">
-                  {formatMailAddress(user.primaryMailHandle)}
+                  {formatMailAddress(user.primaryMailHandle || '')}
                 </div>
 
                 {features.allowPrimaryMailChange && (
@@ -1428,15 +1599,24 @@ export function MailWorkspace({ mails, friendships, onCloseMobile }: MailWorkspa
                         key={tpl.id}
                         type="button"
                         onClick={() => handleSelectInboxTheme(tpl.id)}
-                        className={`p-2.5 rounded-xl border text-left text-xs cursor-pointer ${
+                        className={`p-2 rounded-xl border text-left text-xs cursor-pointer overflow-hidden space-y-1.5 ${
                           user.mailInboxThemeId === tpl.id
                             ? 'bg-emerald-500/10 border-emerald-500 text-white'
                             : 'bg-slate-950 border-slate-800 text-slate-300'
                         }`}
                       >
-                        <div className="flex items-center gap-2">
+                        <div
+                          className="h-8 rounded-lg border border-white/10"
+                          style={{
+                            backgroundColor: tpl.canvasBg,
+                            ...(tpl.bannerImageUrl
+                              ? buildWallpaperReactStyle(tpl.bannerImageUrl, 30, 'cover')
+                              : {}),
+                          }}
+                        />
+                        <div className="flex items-center gap-2 px-0.5">
                           <span
-                            className="w-3 h-3 rounded-full shrink-0"
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
                             style={{ backgroundColor: tpl.headerBg }}
                           />
                           <span className="font-semibold truncate">{tpl.name}</span>

@@ -5,6 +5,8 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -12,16 +14,20 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.media.AudioAttributes;
+import android.media.MediaScannerConnection;
 import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.MediaStore;
 import android.provider.Settings;
+import android.util.Base64;
 import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.PermissionRequest;
+import android.webkit.URLUtil;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -36,12 +42,21 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebChromeClient;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.InetAddress;
+import java.net.URL;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 public class MainActivity extends BridgeActivity {
     private static final int RUNTIME_PERMISSIONS_REQUEST_CODE = 1001;
@@ -385,11 +400,27 @@ public class MainActivity extends BridgeActivity {
                     }
                 });
 
-                // Only allow APK/release downloads from allowlisted official GitHub Releases URL
+                // Allow official GitHub Releases APK downloads AND safe data: URL images/JSON
                 webView.setDownloadListener(new android.webkit.DownloadListener() {
                     @Override
                     public void onDownloadStart(String url, String userAgent, String contentDisposition, String mimetype, long contentLength) {
                         try {
+                            if (url != null && url.startsWith("data:")) {
+                                int commaIdx = url.indexOf(',');
+                                if (commaIdx > 5) {
+                                    String header = url.substring(5, commaIdx);
+                                    String payload = url.substring(commaIdx + 1);
+                                    if (header.toLowerCase().contains(";base64")) {
+                                        String parsedMime = header.split(";")[0].trim().toLowerCase();
+                                        if (isAllowedDownloadMimeType(parsedMime)) {
+                                            String guessedName = URLUtil.guessFileName(url, contentDisposition, parsedMime);
+                                            String folder = parsedMime.startsWith("image/") ? "pictures" : "downloads";
+                                            new Thread(() -> saveBase64Internal(payload, guessedName, parsedMime, folder)).start();
+                                            return;
+                                        }
+                                    }
+                                }
+                            }
                             if (!isAllowedReleaseUrl(url)) {
                                 Toast.makeText(MainActivity.this, "Blocked untrusted download link.", Toast.LENGTH_LONG).show();
                                 return;
@@ -405,6 +436,7 @@ public class MainActivity extends BridgeActivity {
 
                 webView.addJavascriptInterface(new AndroidUpdaterInterface(), "AndroidUpdater");
                 webView.addJavascriptInterface(new AndroidNotificationInterface(), "AndroidNotifications");
+                webView.addJavascriptInterface(new AndroidDownloaderInterface(), "AndroidDownloader");
             }
             handleNotificationIntent(getIntent());
             handleDeepLinkIntent(getIntent());
@@ -1032,6 +1064,319 @@ public class MainActivity extends BridgeActivity {
                     e.printStackTrace();
                 }
             });
+        }
+    }
+
+    private static class ChunkedTransfer {
+        final String fileName;
+        final String mimeType;
+        final String targetFolder;
+        final StringBuilder buffer = new StringBuilder();
+
+        ChunkedTransfer(String fileName, String mimeType, String targetFolder) {
+            this.fileName = fileName;
+            this.mimeType = mimeType;
+            this.targetFolder = targetFolder;
+        }
+    }
+
+    private final Map<String, ChunkedTransfer> pendingChunkTransfers =
+            Collections.synchronizedMap(new HashMap<>());
+
+    private boolean isAllowedDownloadMimeType(String mimeType) {
+        if (mimeType == null) return false;
+        String lower = mimeType.trim().toLowerCase();
+        return "image/png".equals(lower)
+                || "image/jpeg".equals(lower)
+                || "image/jpg".equals(lower)
+                || "image/webp".equals(lower)
+                || "image/gif".equals(lower)
+                || "application/json".equals(lower)
+                || "text/plain".equals(lower);
+    }
+
+    private String sanitizeFileName(String rawName, String mimeType) {
+        String clean = rawName != null ? rawName.trim() : "";
+        clean = clean.replaceAll("[\\\\/:*?\"<>|\\x00-\\x1f]+", "-")
+                .replaceAll("\\.{2,}", ".")
+                .replaceAll("^\\.+", "");
+        if (clean.length() > 110) {
+            clean = clean.substring(0, 110);
+        }
+        if (clean.isEmpty()) {
+            clean = "anomah-" + System.currentTimeMillis();
+        }
+        String lower = clean.toLowerCase();
+        if (!lower.matches(".*\\.[a-z0-9]{2,5}$")) {
+            if ("application/json".equals(mimeType)) clean += ".json";
+            else if ("text/plain".equals(mimeType)) clean += ".txt";
+            else if ("image/png".equals(mimeType)) clean += ".png";
+            else if ("image/webp".equals(mimeType)) clean += ".webp";
+            else if ("image/gif".equals(mimeType)) clean += ".gif";
+            else clean += ".jpg";
+        }
+        return clean;
+    }
+
+    private boolean isSafePublicHttpUrl(URL parsed) {
+        if (parsed == null) return false;
+        if (!"https".equalsIgnoreCase(parsed.getProtocol())) return false;
+        String host = parsed.getHost();
+        if (host == null || host.trim().isEmpty()) return false;
+        String lowerHost = host.trim().toLowerCase();
+        if ("localhost".equals(lowerHost) || lowerHost.endsWith(".local")) return false;
+        try {
+            InetAddress addr = InetAddress.getByName(host);
+            if (addr.isAnyLocalAddress()
+                    || addr.isLoopbackAddress()
+                    || addr.isLinkLocalAddress()
+                    || addr.isSiteLocalAddress()
+                    || addr.isMulticastAddress()) {
+                return false;
+            }
+        } catch (Exception e) {
+            return false;
+        }
+        return true;
+    }
+
+    private void saveBase64Internal(String base64Data, String rawFileName, String rawMimeType, String targetFolder) {
+        try {
+            String mimeType = rawMimeType != null ? rawMimeType.trim().toLowerCase() : "application/octet-stream";
+            if (!isAllowedDownloadMimeType(mimeType)) {
+                runOnUiThread(() -> Toast.makeText(MainActivity.this, "Unsupported file type.", Toast.LENGTH_SHORT).show());
+                return;
+            }
+            if (base64Data == null || base64Data.length() > 35_000_000) {
+                runOnUiThread(() -> Toast.makeText(MainActivity.this, "File too large to save.", Toast.LENGTH_SHORT).show());
+                return;
+            }
+            byte[] decoded = Base64.decode(base64Data, Base64.DEFAULT);
+            if (decoded == null || decoded.length == 0) {
+                runOnUiThread(() -> Toast.makeText(MainActivity.this, "Empty download data.", Toast.LENGTH_SHORT).show());
+                return;
+            }
+            saveBytesToDevice(decoded, rawFileName, mimeType, targetFolder);
+        } catch (Exception e) {
+            e.printStackTrace();
+            runOnUiThread(() -> Toast.makeText(MainActivity.this, "Download failed: " + e.getMessage(), Toast.LENGTH_LONG).show());
+        }
+    }
+
+    private void saveBytesToDevice(byte[] bytes, String rawFileName, String rawMimeType, String targetFolder) {
+        String mimeType = rawMimeType != null ? rawMimeType.trim().toLowerCase() : "image/jpeg";
+        if ("image/jpg".equals(mimeType)) {
+            mimeType = "image/jpeg";
+        }
+        if (!isAllowedDownloadMimeType(mimeType)) {
+            runOnUiThread(() -> Toast.makeText(MainActivity.this, "Unsupported file type.", Toast.LENGTH_SHORT).show());
+            return;
+        }
+        final String safeName = sanitizeFileName(rawFileName, mimeType);
+        final boolean saveToPictures = "pictures".equalsIgnoreCase(targetFolder) && mimeType.startsWith("image/");
+
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContentResolver resolver = getContentResolver();
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME, safeName);
+                values.put(MediaStore.MediaColumns.MIME_TYPE, mimeType);
+                String relDir = saveToPictures
+                        ? Environment.DIRECTORY_PICTURES + "/Anomah Chat"
+                        : Environment.DIRECTORY_DOWNLOADS + "/Anomah Chat";
+                values.put(MediaStore.MediaColumns.RELATIVE_PATH, relDir);
+                values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+
+                Uri collection = saveToPictures
+                        ? MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                        : MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+                Uri itemUri = resolver.insert(collection, values);
+                if (itemUri == null) {
+                    throw new IllegalStateException("MediaStore insert returned null.");
+                }
+                try (OutputStream out = resolver.openOutputStream(itemUri)) {
+                    if (out == null) throw new IllegalStateException("Cannot open output stream.");
+                    out.write(bytes);
+                    out.flush();
+                }
+                values.clear();
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                resolver.update(itemUri, values, null, null);
+
+                final String toastMsg = saveToPictures
+                        ? "গ্যালারিতে সেভ হয়েছে: Pictures/Anomah Chat/" + safeName
+                        : "ডাউনলোড হয়েছে: Downloads/Anomah Chat/" + safeName;
+                runOnUiThread(() -> Toast.makeText(MainActivity.this, toastMsg, Toast.LENGTH_LONG).show());
+                return;
+            }
+
+            boolean hasLegacyPerm = ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE
+            ) == PackageManager.PERMISSION_GRANTED;
+
+            if (hasLegacyPerm) {
+                File baseDir = Environment.getExternalStoragePublicDirectory(
+                        saveToPictures ? Environment.DIRECTORY_PICTURES : Environment.DIRECTORY_DOWNLOADS
+                );
+                File appDir = new File(baseDir, "Anomah Chat");
+                if (!appDir.exists() && !appDir.mkdirs()) {
+                    throw new IllegalStateException("Unable to create destination folder.");
+                }
+                File dest = new File(appDir, safeName);
+                try (FileOutputStream fos = new FileOutputStream(dest)) {
+                    fos.write(bytes);
+                    fos.flush();
+                }
+                MediaScannerConnection.scanFile(
+                        MainActivity.this,
+                        new String[]{dest.getAbsolutePath()},
+                        new String[]{mimeType},
+                        null
+                );
+                final String toastMsg = saveToPictures
+                        ? "গ্যালারিতে সেভ হয়েছে: Pictures/Anomah Chat/" + safeName
+                        : "ডাউনলোড হয়েছে: Downloads/Anomah Chat/" + safeName;
+                runOnUiThread(() -> Toast.makeText(MainActivity.this, toastMsg, Toast.LENGTH_LONG).show());
+            } else {
+                File fallbackDir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                if (fallbackDir == null) fallbackDir = getCacheDir();
+                File dest = new File(fallbackDir, safeName);
+                try (FileOutputStream fos = new FileOutputStream(dest)) {
+                    fos.write(bytes);
+                    fos.flush();
+                }
+                Uri shareUri = FileProvider.getUriForFile(
+                        MainActivity.this,
+                        getPackageName() + ".fileprovider",
+                        dest
+                );
+                final String finalMime = mimeType;
+                runOnUiThread(() -> {
+                    Intent sendIntent = new Intent(Intent.ACTION_SEND);
+                    sendIntent.setType(finalMime);
+                    sendIntent.putExtra(Intent.EXTRA_STREAM, shareUri);
+                    sendIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(Intent.createChooser(sendIntent, "Save or Share " + safeName));
+                });
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+            runOnUiThread(() -> Toast.makeText(MainActivity.this, "সেভ করা যায়নি: " + e.getMessage(), Toast.LENGTH_LONG).show());
+        }
+    }
+
+    public class AndroidDownloaderInterface {
+        @android.webkit.JavascriptInterface
+        public boolean isAvailable() {
+            return true;
+        }
+
+        @android.webkit.JavascriptInterface
+        public void saveBase64File(final String base64Data, final String fileName, final String mimeType, final String targetFolder) {
+            new Thread(() -> saveBase64Internal(base64Data, fileName, mimeType, targetFolder)).start();
+        }
+
+        @android.webkit.JavascriptInterface
+        public void beginChunkedSave(final String transferId, final String fileName, final String mimeType, final String targetFolder) {
+            if (transferId == null || transferId.trim().isEmpty()) return;
+            if (!isAllowedDownloadMimeType(mimeType)) return;
+            if (pendingChunkTransfers.size() >= 8) {
+                pendingChunkTransfers.clear();
+            }
+            pendingChunkTransfers.put(transferId, new ChunkedTransfer(fileName, mimeType, targetFolder));
+        }
+
+        @android.webkit.JavascriptInterface
+        public void appendChunk(final String transferId, final String base64Chunk) {
+            if (transferId == null || base64Chunk == null) return;
+            ChunkedTransfer transfer = pendingChunkTransfers.get(transferId);
+            if (transfer == null) return;
+            synchronized (transfer) {
+                if (transfer.buffer.length() + base64Chunk.length() <= 35_000_000) {
+                    transfer.buffer.append(base64Chunk);
+                }
+            }
+        }
+
+        @android.webkit.JavascriptInterface
+        public void commitChunkedSave(final String transferId) {
+            if (transferId == null) return;
+            final ChunkedTransfer transfer = pendingChunkTransfers.remove(transferId);
+            if (transfer == null) return;
+            final String fullBase64;
+            synchronized (transfer) {
+                fullBase64 = transfer.buffer.toString();
+            }
+            new Thread(() -> saveBase64Internal(fullBase64, transfer.fileName, transfer.mimeType, transfer.targetFolder)).start();
+        }
+
+        @android.webkit.JavascriptInterface
+        public void downloadHttpFile(final String urlStr, final String fileName, final String fallbackMimeType, final String targetFolder) {
+            new Thread(() -> {
+                HttpURLConnection conn = null;
+                try {
+                    String currentUrl = urlStr != null ? urlStr.trim() : "";
+                    for (int redirects = 0; redirects < 4; redirects++) {
+                        URL parsed = new URL(currentUrl);
+                        if (!isSafePublicHttpUrl(parsed)) {
+                            runOnUiThread(() -> Toast.makeText(MainActivity.this, "অনিরাপদ ডাউনলোড লিংক ব্লক করা হয়েছে।", Toast.LENGTH_SHORT).show());
+                            return;
+                        }
+                        conn = (HttpURLConnection) parsed.openConnection();
+                        conn.setInstanceFollowRedirects(false);
+                        conn.setConnectTimeout(15000);
+                        conn.setReadTimeout(25000);
+                        conn.setRequestProperty("User-Agent", "AnomahChat-Android/1.0");
+                        int code = conn.getResponseCode();
+                        if (code >= 300 && code < 400) {
+                            String loc = conn.getHeaderField("Location");
+                            conn.disconnect();
+                            conn = null;
+                            if (loc == null || loc.trim().isEmpty()) {
+                                throw new IllegalStateException("Empty redirect location");
+                            }
+                            URL nextUrl = new URL(parsed, loc);
+                            currentUrl = nextUrl.toString();
+                            continue;
+                        }
+                        if (code < 200 || code >= 300) {
+                            throw new IllegalStateException("HTTP " + code);
+                        }
+                        String contentType = conn.getContentType();
+                        String resolvedMime = (contentType != null && !contentType.isEmpty())
+                                ? contentType.split(";")[0].trim().toLowerCase()
+                                : (fallbackMimeType != null ? fallbackMimeType.toLowerCase() : "image/jpeg");
+                        if (!isAllowedDownloadMimeType(resolvedMime)) {
+                            resolvedMime = isAllowedDownloadMimeType(fallbackMimeType) ? fallbackMimeType.toLowerCase() : "image/jpeg";
+                        }
+
+                        try (InputStream is = conn.getInputStream();
+                             ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
+                            byte[] buf = new byte[8192];
+                            int read;
+                            int total = 0;
+                            while ((read = is.read(buf)) != -1) {
+                                total += read;
+                                if (total > 20 * 1024 * 1024) {
+                                    throw new IllegalStateException("File exceeds 20MB limit");
+                                }
+                                baos.write(buf, 0, read);
+                            }
+                            saveBytesToDevice(baos.toByteArray(), fileName, resolvedMime, targetFolder);
+                        }
+                        return;
+                    }
+                    throw new IllegalStateException("Too many redirects");
+                } catch (Exception e) {
+                    e.printStackTrace();
+                    runOnUiThread(() -> Toast.makeText(MainActivity.this, "ডাউনলোড ব্যর্থ: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                } finally {
+                    if (conn != null) {
+                        conn.disconnect();
+                    }
+                }
+            }).start();
         }
     }
 }

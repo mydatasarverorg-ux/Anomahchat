@@ -49,7 +49,10 @@ import {
   Globe,
   Lock,
   ShieldBan,
+  Download,
+  CheckCircle2,
 } from 'lucide-react';
+import { downloadImageMedia } from '../utils/mediaDownload';
 import { ReportModal } from './ReportModal';
 import { GroupInfoModal } from './GroupInfoModal';
 import { MessageInfoModal } from './MessageInfoModal';
@@ -108,6 +111,8 @@ export function ChatArea({
   const [messageToDelete, setMessageToDelete] = useState<ChatMessage | null>(null);
   const [showHeaderMenu, setShowHeaderMenu] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
+  const [downloadingImage, setDownloadingImage] = useState(false);
 
   const [activeMenuMessage, setActiveMenuMessage] = useState<ChatMessage | null>(null);
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
@@ -470,6 +475,27 @@ export function ChatArea({
     }
   };
 
+  const handleDownloadChatImage = async (mediaUrl: string, msgId?: string) => {
+    if (features.allowImageDownload === false || !isSafeImageMediaUrl(mediaUrl)) return;
+    setDownloadingImage(true);
+    try {
+      const baseName = `anomah-chat-${msgId || Date.now()}`;
+      const res = await downloadImageMedia(mediaUrl, baseName, 'pictures');
+      if (res.ok) {
+        setDownloadNotice(
+          language === 'bn'
+            ? `ছবি সেভ হয়েছে (${res.fileName})`
+            : `Image saved (${res.fileName})`
+        );
+        setTimeout(() => setDownloadNotice(null), 2800);
+      } else if (res.error) {
+        setSendError(res.error);
+      }
+    } finally {
+      setDownloadingImage(false);
+    }
+  };
+
   const filteredMessages = useMemo(() => {
     const list = searchQuery.trim()
       ? messages.filter((m) => m.text?.toLowerCase().includes(searchQuery.toLowerCase()))
@@ -799,7 +825,9 @@ export function ChatArea({
       )}
 
       {/* Messages List */}
-      <div className="flex-1 overflow-y-auto px-3.5 sm:px-6 py-4 chat-canvas-pattern">
+      <div className="relative flex-1 flex flex-col overflow-hidden chat-canvas-pattern">
+        <div aria-hidden="true" className="chat-wallpaper-backdrop" />
+        <div className="relative z-[1] flex-1 overflow-y-auto px-3.5 sm:px-6 py-4">
         {filteredMessages.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-center text-slate-400 p-6">
             <div className="w-16 h-16 rounded-full bg-slate-900/90 border border-slate-800 flex items-center justify-center mb-3 text-slate-500 shadow-sm">
@@ -842,6 +870,11 @@ export function ChatArea({
                 playVoiceNote={voice.playVoiceNote}
                 formatAudioTime={voice.formatAudioTime}
                 onPreviewImage={(url) => setPreviewImage(url)}
+                onDownloadImage={
+                  features.allowImageDownload !== false
+                    ? (url, msgId) => handleDownloadChatImage(url, msgId)
+                    : undefined
+                }
                 onMessageTap={handleMessageTap}
                 onTouchStart={handleTouchStart}
                 onTouchEnd={handleTouchEnd}
@@ -880,6 +913,7 @@ export function ChatArea({
           })
         )}
         <div ref={messagesEndRef} />
+        </div>
       </div>
 
       {activeMenuMessage && menuPosition && (
@@ -922,6 +956,13 @@ export function ChatArea({
             });
           }}
           onDelete={(m) => setMessageToDelete(m)}
+          onDownloadImage={
+            features.allowImageDownload !== false
+              ? (m) => {
+                  if (m.mediaUrl) void handleDownloadChatImage(m.mediaUrl, m.id);
+                }
+              : undefined
+          }
           onClose={() => setActiveMenuMessage(null)}
         />
       )}
@@ -1175,16 +1216,66 @@ export function ChatArea({
         </form>
       )}
 
+      {downloadNotice && !previewImage && (
+        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-xl bg-slate-900/95 border border-emerald-500/40 text-emerald-300 text-xs font-medium shadow-xl flex items-center gap-2 pointer-events-none animate-in fade-in">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{downloadNotice}</span>
+        </div>
+      )}
+
       {isSafeImageMediaUrl(previewImage) && (
         <div
           onClick={() => setPreviewImage(null)}
-          className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4 cursor-zoom-out"
+          className="fixed inset-0 z-50 bg-black/95 flex flex-col items-center justify-center p-4 animate-in fade-in"
         >
-          <img
-            src={previewImage}
-            alt="Preview"
-            className="max-w-full max-h-[90vh] object-contain rounded-2xl shadow-2xl"
-          />
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-4xl flex items-center justify-between gap-3 pb-3 mb-2"
+          >
+            <button
+              type="button"
+              onClick={() => setPreviewImage(null)}
+              className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition cursor-pointer"
+              title={t('close')}
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="flex items-center gap-2">
+              {downloadNotice && (
+                <span className="text-xs text-emerald-300 font-medium flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-950/70 border border-emerald-500/30">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>{downloadNotice}</span>
+                </span>
+              )}
+              {features.allowImageDownload !== false && previewImage && (
+                <button
+                  type="button"
+                  disabled={downloadingImage}
+                  onClick={() => void handleDownloadChatImage(previewImage)}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-bold flex items-center gap-2 shadow-lg transition cursor-pointer whitespace-nowrap"
+                >
+                  {downloadingImage ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Download className="w-4 h-4" />
+                  )}
+                  <span>{language === 'bn' ? 'ছবি ডাউনলোড' : 'Download'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex-1 flex items-center justify-center max-w-full max-h-[84vh]"
+          >
+            <img
+              src={previewImage}
+              alt="Preview"
+              className="max-w-full max-h-[82vh] w-auto h-auto object-contain rounded-xl shadow-2xl"
+            />
+          </div>
         </div>
       )}
 

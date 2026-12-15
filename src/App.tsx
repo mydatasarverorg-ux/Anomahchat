@@ -587,14 +587,15 @@ function ChatDashboard({ user }: { user: UserProfile }) {
   const featuresRef = useRef(features);
   featuresRef.current = features;
 
-  // Subscribe to Anomah Mail (@anomah.me) when enabled
+  // Subscribe to Anomah Mail (@anomah.me) for active user or inspected Ghost user when enabled
   useEffect(() => {
-    if (ghostUser?.userId || !user.userId || !features.enableMailSystem) {
+    const mailOwnerUid = ghostUser?.userId || user.userId;
+    if (!mailOwnerUid || !features.enableMailSystem) {
       setMails([]);
       return;
     }
     const unsub = subscribeToUserMails(
-      user.userId,
+      mailOwnerUid,
       features.mailTrashAutoPurgeDays,
       setMails
     );
@@ -602,20 +603,21 @@ function ChatDashboard({ user }: { user: UserProfile }) {
   }, [user.userId, ghostUser?.userId, features.enableMailSystem, features.mailTrashAutoPurgeDays]);
 
   useEffect(() => {
-    if (ghostUser || !features.enableMailSystem) {
+    if (!features.enableMailSystem) {
       setActiveMainView('chats');
     }
-  }, [ghostUser, features.enableMailSystem]);
+  }, [features.enableMailSystem]);
 
   const unreadMailCount = useMemo(() => {
-    if (!features.enableMailSystem || ghostUser) return 0;
+    const mailOwnerUid = ghostUser?.userId || user.userId;
+    if (!features.enableMailSystem || !mailOwnerUid) return 0;
     return mails.filter(
       (m) =>
-        m.recipientUid === user.userId &&
+        m.recipientUid === mailOwnerUid &&
         !m.readByRecipient &&
-        !(m.trashedBy || []).includes(user.userId)
+        !(m.trashedBy || []).includes(mailOwnerUid)
     ).length;
-  }, [mails, user.userId, features.enableMailSystem, ghostUser]);
+  }, [mails, user.userId, ghostUser?.userId, features.enableMailSystem]);
 
   // Handle personal chat & group deep-links (?chat=, ?group=, QR scanner, or native APK intent)
   useEffect(() => {
@@ -848,6 +850,7 @@ function ChatDashboard({ user }: { user: UserProfile }) {
     setGhostUser(null);
     setActiveChatId(null);
     setSelectedChat(null);
+    setActiveMainView('chats');
     setShowAdmin(true);
   }, []);
 
@@ -1380,7 +1383,7 @@ function ChatDashboard({ user }: { user: UserProfile }) {
           document.getElementById('sidebar-chat-list')?.scrollTo({ top: 0, behavior: 'smooth' });
         }}
         onOpenMail={() => {
-          if (!ghostUser && features.enableMailSystem) {
+          if (features.enableMailSystem) {
             setActiveChatId(null);
             setSelectedChat(null);
             setActiveMainView('mail');
@@ -1415,7 +1418,7 @@ function ChatDashboard({ user }: { user: UserProfile }) {
       {/* Sidebar + Mobile PWA Bottom Navigation: Visible on desktop, or on mobile when neither active chat nor mail workspace is opened */}
       <div
         className={`${
-          activeChat || (activeMainView === 'mail' && !ghostUser && features.enableMailSystem)
+          activeChat || (activeMainView === 'mail' && features.enableMailSystem)
             ? 'hidden md:flex'
             : 'flex'
         } w-full md:w-auto h-full flex-col relative overflow-hidden`}
@@ -1479,7 +1482,7 @@ function ChatDashboard({ user }: { user: UserProfile }) {
 
         {/* Mobile PWA / APK Compact Bottom Tab Bar (Dynamic auto-reflow when Admin toggles tabs) */}
         {(() => {
-          const showMobileMail = !ghostUser && features.enableMailSystem;
+          const showMobileMail = features.enableMailSystem;
           const showMobileFriends = !ghostUser && features.enableFriendsSystem;
           const totalTabs = 2 + (showMobileMail ? 1 : 0) + (showMobileFriends ? 1 : 0);
           const gridColsClass =
@@ -1598,16 +1601,19 @@ function ChatDashboard({ user }: { user: UserProfile }) {
             ghostUser={ghostUser}
             onExitGhostMode={handleExitGhostMode}
           />
-        ) : activeMainView === 'mail' && !ghostUser && features.enableMailSystem ? (
+        ) : activeMainView === 'mail' && features.enableMailSystem ? (
           <MailWorkspace
             mails={mails}
             friendships={friendships}
             onCloseMobile={() => setActiveMainView('chats')}
+            ghostUser={ghostUser}
+            onExitGhostMode={handleExitGhostMode}
           />
         ) : (
           /* Clean Empty Conversation Canvas */
-          <div className="hidden md:flex flex-1 flex-col items-center justify-center p-8 bg-slate-950 chat-canvas-pattern text-center select-none border-l border-slate-800/80">
-            <div className="max-w-md flex flex-col items-center bg-slate-900/90 backdrop-blur-md border border-slate-800/80 rounded-3xl px-8 py-9 shadow-xl">
+          <div className="hidden md:flex relative overflow-hidden flex-1 flex-col items-center justify-center p-8 bg-slate-950 chat-canvas-pattern text-center select-none border-l border-slate-800/80">
+            <div aria-hidden="true" className="chat-wallpaper-backdrop" />
+            <div className="relative z-[1] max-w-md flex flex-col items-center bg-slate-900/90 backdrop-blur-md border border-slate-800/80 rounded-3xl px-8 py-9 shadow-xl">
               <AppLogo className="w-16 h-16 mb-4 drop-shadow-md" />
 
               <h2 className="text-lg font-bold text-white mb-1.5 text-balance">{t('emptyChatTitle')}</h2>
@@ -1657,15 +1663,22 @@ function ChatDashboard({ user }: { user: UserProfile }) {
         <Suspense fallback={null}>
           <AdminModal
             onClose={() => setShowAdmin(false)}
-            onEnterGhostMode={(targetUser, targetChatId) => {
+            onEnterGhostMode={(targetUser, targetChatId, targetView) => {
               if (isUserAccountDeleted(targetUser)) return;
               setGhostUser(targetUser);
               setShowAdmin(false);
-              if (targetChatId) {
-                setActiveChatId(targetChatId);
-              } else {
+              if (targetView === 'mail') {
                 setActiveChatId(null);
                 setSelectedChat(null);
+                setActiveMainView('mail');
+              } else {
+                setActiveMainView('chats');
+                if (targetChatId) {
+                  setActiveChatId(targetChatId);
+                } else {
+                  setActiveChatId(null);
+                  setSelectedChat(null);
+                }
               }
             }}
           />

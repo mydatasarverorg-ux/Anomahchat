@@ -114,6 +114,11 @@ export interface UserProfile {
   themePreference?: ThemeMode;
   customThemeId?: string | null;
   mailInboxThemeId?: string | null;
+  customWallpaperUrl?: string | null;
+  customWallpaperDim?: number | null;
+  customWallpaperOverlayColor?: string | null;
+  customWallpaperBlur?: number | null;
+  customWallpaperFit?: WallpaperFitMode | null;
   // @anomah.me Internal Mail Identity (isolated from login email & chat username)
   primaryMailHandle?: string;
   mailAliases?: UserMailAlias[];
@@ -277,7 +282,9 @@ export interface AdminAuditLog {
     | 'manage_mail_template'
     | 'resolve_support_ticket'
     | 'update_user_overrides'
-    | 'revoke_mail_handle';
+    | 'revoke_mail_handle'
+    | 'delete_mail'
+    | 'delete_mail_reply';
   targetId?: string;
   targetName?: string;
   details: string;
@@ -289,6 +296,7 @@ export interface PlatformFeatureConfig {
   enableMailSystem: boolean;
   enableQrScanner: boolean;
   enableProfileShare: boolean;
+  allowQrDownload: boolean;
   enableFriendsSystem: boolean;
   enableSupportDesk: boolean;
   enableAboutPage: boolean;
@@ -311,6 +319,7 @@ export interface PlatformFeatureConfig {
 
   // 3. Chat & Messaging Micro-Controls
   allowImageSharing: boolean;
+  allowImageDownload: boolean;
   allowVoiceNotes: boolean;
   maxVoiceNoteSeconds: number;
   allowMessageEdit: boolean;
@@ -393,13 +402,25 @@ export interface AboutConfig {
   updatedBy: string;
 }
 
+export type WallpaperFitMode = 'cover' | 'contain' | 'repeat';
+export type WallpaperPositionMode = 'center' | 'top' | 'bottom';
+export type ThemeBaseMode = 'dark' | 'light';
+
 export interface CustomChatTheme {
   id: string;
   name: string;
   description?: string;
   isActive: boolean;
+  baseMode?: ThemeBaseMode;
   canvasBg: string;
   canvasWallpaperUrl?: string;
+  wallpaperOpacity?: number;
+  wallpaperOverlayColor?: string;
+  wallpaperBlur?: number;
+  wallpaperFit?: WallpaperFitMode;
+  wallpaperPosition?: WallpaperPositionMode;
+  wallpaperTileSize?: number;
+  panelOpacity?: number;
   panelBg: string;
   cardBg: string;
   borderColor: string;

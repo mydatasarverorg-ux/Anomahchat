@@ -270,6 +270,7 @@ export const translations = {
     adminTabOverview: 'Overview',
     adminTabUsers: 'Users',
     adminTabChatAudit: 'Chat Audit',
+    adminTabMailAudit: 'Mail Audit',
     adminTabRecovery: 'Support Desk',
     adminTabReports: 'Reports',
     adminTabAnnouncements: 'Broadcasts',
@@ -307,6 +308,7 @@ export const translations = {
 
     // Chat Inspection & Audit
     chatAuditTitle: 'Platform Chat Inspection & Monitoring',
+    mailAuditTitle: 'Anomah Mail (@anomah.me) Inspection & Audit',
     chatAuditSubtitle: 'Inspect conversations, monitor safety compliance, and remove violations',
     selectChatToInspect: 'Select a conversation from the left to view message history',
     allPlatformChats: 'All Active Chats',
@@ -767,6 +769,7 @@ export const translations = {
     adminTabOverview: 'ওভারভিউ',
     adminTabUsers: 'ইউজার তালিকা',
     adminTabChatAudit: 'চ্যাট অডিট',
+    adminTabMailAudit: 'মেইল অডিট',
     adminTabRecovery: 'সাপোর্ট ডেস্ক',
     adminTabReports: 'রিপোর্টসমূহ',
     adminTabAnnouncements: 'ব্রডকাস্ট',
@@ -804,6 +807,7 @@ export const translations = {
 
     // Chat Inspection & Audit
     chatAuditTitle: 'প্ল্যাটফর্ম চ্যাট পর্যবেক্ষণ ও অডিট',
+    mailAuditTitle: '@anomah.me মেইল পর্যবেক্ষণ ও অডিট',
     chatAuditSubtitle: 'কথোপকথনের ধারা পর্যবেক্ষণ, নিয়ম লঙ্ঘন যাচাই ও ক্ষতিকর মেসেজ অপসারণ',
     selectChatToInspect: 'মেসেজ দেখতে বামপাশ থেকে যেকোনো চ্যাট সিলেক্ট করুন',
     allPlatformChats: 'সকল সক্রিয় চ্যাট',

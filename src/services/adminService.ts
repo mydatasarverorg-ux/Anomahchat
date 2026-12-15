@@ -38,6 +38,8 @@ import type {
   PasswordRecoveryRequest,
   ChatRoom,
   ChatMessage,
+  AnomahMail,
+  MailReply,
 } from '../types/chat';
 
 export const SUPER_ADMIN_EMAIL = 'chinisdramaorg@gmail.com';
@@ -1101,4 +1103,127 @@ export function subscribeToChatMessagesForAdmin(
       }
     }
   );
+}
+
+// ----------------------------------------------------
+// ANOMAH MAIL (@anomah.me) AUDIT & MODERATION
+// ----------------------------------------------------
+
+export function subscribeToAllMailsForAdmin(
+  callback: (mails: AnomahMail[]) => void
+): Unsubscribe {
+  const path = 'mails';
+  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(250));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items: AnomahMail[] = [];
+      snapshot.forEach((d) => {
+        items.push({ id: d.id, ...(d.data() as Omit<AnomahMail, 'id'>) });
+      });
+      items.sort(
+        (a, b) =>
+          safeTimeMs(b.lastReplyAt || b.updatedAt || b.createdAt) -
+          safeTimeMs(a.lastReplyAt || a.updatedAt || a.createdAt)
+      );
+      callback(items);
+    },
+    (error) => {
+      console.warn('Admin mails subscription notice:', error);
+      const msg = error.message.toLowerCase();
+      if (!msg.includes('offline') && !msg.includes('unavailable') && !msg.includes('could not reach') && !msg.includes('timeout')) {
+        handleFirestoreError(error, OperationType.GET, path);
+      }
+    }
+  );
+}
+
+export function subscribeToMailRepliesForAdmin(
+  mailId: string,
+  callback: (replies: MailReply[]) => void
+): Unsubscribe {
+  const path = `mails/${mailId}/replies`;
+  const q = query(collection(db, path), orderBy('createdAt', 'asc'), limit(150));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items: MailReply[] = [];
+      snapshot.forEach((d) => {
+        items.push({ id: d.id, ...(d.data() as Omit<MailReply, 'id'>) });
+      });
+      callback(items);
+    },
+    (error) => {
+      console.warn('Admin mail replies subscription notice:', error);
+      const msg = error.message.toLowerCase();
+      if (!msg.includes('offline') && !msg.includes('unavailable') && !msg.includes('could not reach') && !msg.includes('timeout')) {
+        handleFirestoreError(error, OperationType.GET, path);
+      }
+    }
+  );
+}
+
+export async function deleteAdminMail(
+  mailId: string,
+  adminEmail: string,
+  reason?: string
+): Promise<boolean> {
+  const path = `mails/${mailId}`;
+  try {
+    const mailRef = doc(db, 'mails', mailId);
+    const snap = await getDoc(mailRef);
+    if (!snap.exists()) return false;
+    const mail = snap.data() as AnomahMail;
+
+    const repliesSnap = await getDocs(collection(db, 'mails', mailId, 'replies'));
+    for (const rep of repliesSnap.docs) {
+      await deleteDoc(doc(db, 'mails', mailId, 'replies', rep.id));
+    }
+
+    await deleteDoc(mailRef);
+    await logAdminAction(
+      'delete_mail',
+      `Removed @anomah.me mail "${(mail.subject || 'Untitled').slice(0, 80)}" (${mail.senderAddress} -> ${mail.recipientAddress}). Reason: "${(reason || 'Admin moderation').slice(0, 200)}"`.slice(0, 1000),
+      adminEmail,
+      mailId,
+      mail.senderName
+    );
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+    return false;
+  }
+}
+
+export async function deleteAdminMailReply(
+  mailId: string,
+  replyId: string,
+  adminEmail: string
+): Promise<boolean> {
+  const path = `mails/${mailId}/replies/${replyId}`;
+  try {
+    const replyRef = doc(db, 'mails', mailId, 'replies', replyId);
+    const snap = await getDoc(replyRef);
+    if (!snap.exists()) return false;
+    const reply = snap.data() as MailReply;
+
+    await deleteDoc(replyRef);
+    const remainingSnap = await getDocs(collection(db, 'mails', mailId, 'replies'));
+    await updateDoc(doc(db, 'mails', mailId), {
+      replyCount: Math.max(0, remainingSnap.docs.length),
+      updatedAt: new Date().toISOString(),
+    }).catch(() => {});
+
+    await logAdminAction(
+      'delete_mail_reply',
+      `Removed reply by ${reply.senderAddress} in mail thread ${mailId.slice(0, 32)}.`.slice(0, 1000),
+      adminEmail,
+      replyId,
+      reply.senderName
+    );
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+    return false;
+  }
 }

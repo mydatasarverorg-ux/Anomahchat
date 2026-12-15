@@ -113,6 +113,29 @@
           "description": "Optional active mail inbox theme template ID selected by user",
           "maxLength": 64
         },
+        "customWallpaperUrl": {
+          "type": "string",
+          "description": "Optional personal chat canvas wallpaper HTTPS or safe image data URL",
+          "maxLength": 250000
+        },
+        "customWallpaperDim": {
+          "type": "number",
+          "description": "Optional wallpaper overlay opacity percentage (0-90)"
+        },
+        "customWallpaperOverlayColor": {
+          "type": "string",
+          "description": "Optional hex color for personal wallpaper scrim/tint",
+          "maxLength": 9
+        },
+        "customWallpaperBlur": {
+          "type": "number",
+          "description": "Optional blur radius in px (0-20) for personal chat wallpaper"
+        },
+        "customWallpaperFit": {
+          "type": "string",
+          "enum": ["cover", "contain", "repeat"],
+          "description": "Optional background fit mode for personal chat wallpaper"
+        },
         "primaryMailHandle": {
           "type": "string",
           "description": "Isolated primary @anomah.me local-part handle independent of chat username and login email",
@@ -1121,6 +1144,7 @@
         "enableMailSystem": { "type": "boolean" },
         "enableQrScanner": { "type": "boolean" },
         "enableProfileShare": { "type": "boolean" },
+        "allowQrDownload": { "type": "boolean" },
         "enableFriendsSystem": { "type": "boolean" },
         "enableSupportDesk": { "type": "boolean" },
         "enableAboutPage": { "type": "boolean" },
@@ -1139,6 +1163,7 @@
         "mailTrashAutoPurgeDays": { "type": "number" },
         "reservedMailHandles": { "type": "array" },
         "allowImageSharing": { "type": "boolean" },
+        "allowImageDownload": { "type": "boolean" },
         "allowVoiceNotes": { "type": "boolean" },
         "maxVoiceNoteSeconds": { "type": "number" },
         "allowMessageEdit": { "type": "boolean" },
@@ -1227,8 +1252,16 @@
         "name": { "type": "string", "maxLength": 60 },
         "description": { "type": "string", "maxLength": 160 },
         "isActive": { "type": "boolean" },
+        "baseMode": { "type": "string", "enum": ["dark", "light"] },
         "canvasBg": { "type": "string", "maxLength": 9 },
         "canvasWallpaperUrl": { "type": "string", "maxLength": 250000 },
+        "wallpaperOpacity": { "type": "number" },
+        "wallpaperOverlayColor": { "type": "string", "maxLength": 9 },
+        "wallpaperBlur": { "type": "number" },
+        "wallpaperFit": { "type": "string", "enum": ["cover", "contain", "repeat"] },
+        "wallpaperPosition": { "type": "string", "enum": ["center", "top", "bottom"] },
+        "wallpaperTileSize": { "type": "number" },
+        "panelOpacity": { "type": "number" },
         "panelBg": { "type": "string", "maxLength": 9 },
         "cardBg": { "type": "string", "maxLength": 9 },
         "borderColor": { "type": "string", "maxLength": 9 },

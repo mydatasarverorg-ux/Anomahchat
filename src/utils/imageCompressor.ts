@@ -143,3 +143,69 @@ export async function compressAvatarForProfile(file: File): Promise<string> {
   });
 }
 
+/**
+ * Compresses a wallpaper/banner image to <= 220,000 chars so it safely passes
+ * Firestore's 250,000 char isSafeMediaUrl limit while staying crisp on chat canvases.
+ */
+export async function compressWallpaperForTheme(file: File): Promise<string> {
+  if (!file.type || !file.type.startsWith('image/')) {
+    throw new Error('Please choose a valid image file.');
+  }
+
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => {
+        const attempts = [
+          { maxDim: 1280, quality: 0.78 },
+          { maxDim: 1080, quality: 0.72 },
+          { maxDim: 920, quality: 0.65 },
+          { maxDim: 760, quality: 0.58 },
+          { maxDim: 640, quality: 0.5 },
+        ];
+
+        for (const { maxDim, quality } of attempts) {
+          let width = img.width;
+          let height = img.height;
+          if (width > maxDim || height > maxDim) {
+            if (width >= height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, width);
+          canvas.height = Math.max(1, height);
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            reject(new Error('Canvas image processing is unavailable.'));
+            return;
+          }
+          ctx.fillStyle = '#0b1120';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+          const jpegUrl = canvas.toDataURL('image/jpeg', quality);
+          if (jpegUrl.length <= 220000) {
+            resolve(jpegUrl);
+            return;
+          }
+        }
+
+        reject(new Error('Image is too large even after compression. Please pick a smaller file.'));
+      };
+
+      img.onerror = () => reject(new Error('Failed to load the selected wallpaper image.'));
+      img.src = e.target?.result as string;
+    };
+
+    reader.onerror = () => reject(new Error('Failed to read the selected wallpaper image.'));
+    reader.readAsDataURL(file);
+  });
+}
+

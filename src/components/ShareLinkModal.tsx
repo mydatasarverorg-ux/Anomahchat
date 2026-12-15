@@ -2,12 +2,15 @@ import { useState, useEffect } from 'react';
 import QRCode from 'qrcode';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { usePlatform } from '../context/PlatformContext';
 import { useModalHistory } from '../hooks/useModalHistory';
 import { buildGroupInviteLink, buildPersonalChatLink } from '../utils/accountShortcut';
+import { downloadImageMedia, renderQrCardDataUrl } from '../utils/mediaDownload';
 import type { ChatRoom } from '../types/chat';
 import {
   Copy,
   Check,
+  CheckCircle2,
   Globe,
   Users,
   X,
@@ -17,6 +20,7 @@ import {
   AtSign,
   ScanLine,
   Lock,
+  Loader2,
 } from 'lucide-react';
 
 export function ShareLinkModal({
@@ -32,11 +36,14 @@ export function ShareLinkModal({
 }) {
   const { user } = useAuth();
   const { t, language } = useLanguage();
+  const { features } = usePlatform();
   const [tab, setTab] = useState<'group' | 'personal' | 'app'>(
     groupChat ? 'group' : user ? 'personal' : 'app'
   );
   const [copied, setCopied] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [downloadingQr, setDownloadingQr] = useState(false);
+  const [qrNotice, setQrNotice] = useState<string | null>(null);
 
   useModalHistory(true, onClose);
 
@@ -113,6 +120,43 @@ export function ShareLinkModal({
   };
 
   const isGroupMode = tab === 'group' && Boolean(groupChat);
+  const canDownloadQr = features.allowQrDownload !== false;
+
+  const handleDownloadQr = async () => {
+    if (!canDownloadQr || !activeUrl || downloadingQr) return;
+    setDownloadingQr(true);
+    setQrNotice(null);
+    try {
+      const cardDataUrl = await renderQrCardDataUrl({
+        url: activeUrl,
+        title: isGroupMode
+          ? groupChat?.name || 'Anomah Group'
+          : user?.displayName || 'Anomah Chat',
+        subtitle: isGroupMode
+          ? groupChat?.visibility === 'public'
+            ? 'Public Group Invite'
+            : 'Private Group Invite'
+          : user?.username
+          ? `@${user.username}`
+          : undefined,
+        badge: isGroupMode ? 'Group Invite QR' : 'Personal Chat QR',
+      });
+      const fileBase = isGroupMode && groupChat
+        ? `anomah-group-${groupChat.id}-qr`
+        : `anomah-${user?.username || 'chat'}-qr`;
+      const res = await downloadImageMedia(cardDataUrl, fileBase, 'pictures');
+      if (res.ok) {
+        setQrNotice(
+          language === 'bn'
+            ? `QR কার্ড সেভ হয়েছে (${res.fileName})`
+            : `QR card saved (${res.fileName})`
+        );
+        setTimeout(() => setQrNotice(null), 3000);
+      }
+    } finally {
+      setDownloadingQr(false);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in">
@@ -246,26 +290,37 @@ export function ShareLinkModal({
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className={`grid gap-2 ${canDownloadQr && qrDataUrl ? 'grid-cols-2' : 'grid-cols-1'}`}>
               <button
                 type="button"
                 onClick={handleNativeShare}
-                className="py-2 px-3 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer border border-slate-700/80"
+                className="py-2 px-3 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer border border-slate-700/80 whitespace-nowrap"
               >
                 <Share2 className="w-3.5 h-3.5 text-emerald-400" />
                 <span>{language === 'bn' ? 'লিংক শেয়ার করুন' : 'Share Link'}</span>
               </button>
-              {qrDataUrl && (
-                <a
-                  href={qrDataUrl}
-                  download={`anomah-group-${groupChat.id}-qr.png`}
-                  className="py-2 px-3 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition border border-slate-700/80"
+              {canDownloadQr && qrDataUrl && (
+                <button
+                  type="button"
+                  disabled={downloadingQr}
+                  onClick={() => void handleDownloadQr()}
+                  className="py-2 px-3 bg-slate-800 hover:bg-slate-700 disabled:opacity-60 text-slate-200 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition border border-slate-700/80 cursor-pointer whitespace-nowrap"
                 >
-                  <Download className="w-3.5 h-3.5 text-emerald-400" />
+                  {downloadingQr ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5 text-emerald-400" />
+                  )}
                   <span>{language === 'bn' ? 'QR সেভ করুন' : 'Save QR'}</span>
-                </a>
+                </button>
               )}
             </div>
+            {qrNotice && (
+              <div className="text-[11px] text-emerald-300 flex items-center justify-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>{qrNotice}</span>
+              </div>
+            )}
           </div>
         ) : tab === 'personal' && user ? (
           <div className="space-y-3.5">
@@ -325,26 +380,37 @@ export function ShareLinkModal({
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className={`grid gap-2 ${canDownloadQr && qrDataUrl ? 'grid-cols-2' : 'grid-cols-1'}`}>
               <button
                 type="button"
                 onClick={handleNativeShare}
-                className="py-2 px-3 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer border border-slate-700/80"
+                className="py-2 px-3 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer border border-slate-700/80 whitespace-nowrap"
               >
                 <Share2 className="w-3.5 h-3.5 text-emerald-400" />
                 <span>{language === 'bn' ? 'লিংক শেয়ার করুন' : 'Share Link'}</span>
               </button>
-              {qrDataUrl && (
-                <a
-                  href={qrDataUrl}
-                  download={`anomah-${user.username || 'chat'}-qr.png`}
-                  className="py-2 px-3 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition border border-slate-700/80"
+              {canDownloadQr && qrDataUrl && (
+                <button
+                  type="button"
+                  disabled={downloadingQr}
+                  onClick={() => void handleDownloadQr()}
+                  className="py-2 px-3 bg-slate-800 hover:bg-slate-700 disabled:opacity-60 text-slate-200 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition border border-slate-700/80 cursor-pointer whitespace-nowrap"
                 >
-                  <Download className="w-3.5 h-3.5 text-emerald-400" />
+                  {downloadingQr ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5 text-emerald-400" />
+                  )}
                   <span>{language === 'bn' ? 'QR সেভ করুন' : 'Save QR'}</span>
-                </a>
+                </button>
               )}
             </div>
+            {qrNotice && (
+              <div className="text-[11px] text-emerald-300 flex items-center justify-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>{qrNotice}</span>
+              </div>
+            )}
 
             {onOpenQrScanner && (
               <button

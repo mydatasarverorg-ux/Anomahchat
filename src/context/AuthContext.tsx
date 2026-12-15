@@ -537,6 +537,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               prev.primaryMailHandle !== fresh.primaryMailHandle ||
               prev.customThemeId !== fresh.customThemeId ||
               prev.mailInboxThemeId !== fresh.mailInboxThemeId ||
+              prev.customWallpaperUrl !== fresh.customWallpaperUrl ||
+              prev.customWallpaperDim !== fresh.customWallpaperDim ||
+              prev.customWallpaperOverlayColor !== fresh.customWallpaperOverlayColor ||
+              prev.customWallpaperBlur !== fresh.customWallpaperBlur ||
+              prev.customWallpaperFit !== fresh.customWallpaperFit ||
               JSON.stringify(prev.mailAliases || []) !== JSON.stringify(fresh.mailAliases || []) ||
               JSON.stringify(prev.featureOverrides || null) !== JSON.stringify(fresh.featureOverrides || null)
             ) {

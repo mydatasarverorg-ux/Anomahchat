@@ -13,13 +13,21 @@ import {
 import { auth, db } from '../firebase/config';
 import { handleFirestoreError, OperationType } from '../firebase/errorHandler';
 import { SUPER_ADMIN_EMAIL, logAdminAction } from './adminService';
+import {
+  escapeCssUrl,
+  getWallpaperCandidateUrls,
+  normalizeWallpaperMediaInput,
+} from '../utils/mediaUrl';
 import type {
   AboutConfig,
   CustomChatTheme,
   CustomMailTemplate,
   PlatformFeatureConfig,
+  ThemeBaseMode,
   ThemeMode,
   UserProfile,
+  WallpaperFitMode,
+  WallpaperPositionMode,
 } from '../types/chat';
 
 export const DEFAULT_RESERVED_MAIL_HANDLES = [
@@ -46,6 +54,7 @@ export const DEFAULT_PLATFORM_FEATURE_CONFIG: PlatformFeatureConfig = {
   enableMailSystem: true,
   enableQrScanner: true,
   enableProfileShare: true,
+  allowQrDownload: true,
   enableFriendsSystem: true,
   enableSupportDesk: true,
   enableAboutPage: true,
@@ -68,6 +77,7 @@ export const DEFAULT_PLATFORM_FEATURE_CONFIG: PlatformFeatureConfig = {
 
   // 3. Chat & Messaging
   allowImageSharing: true,
+  allowImageDownload: true,
   allowVoiceNotes: true,
   maxVoiceNoteSeconds: 120,
   allowMessageEdit: true,
@@ -173,15 +183,28 @@ function sanitizeHexColor(val: unknown, fallback: string): string {
   return fallback;
 }
 
-export function sanitizeSafeMediaUrl(val: unknown): string {
-  if (typeof val !== 'string') return '';
-  const trimmed = val.trim();
-  if (!trimmed || trimmed.length > 250000) return '';
-  if (/^https:\/\//i.test(trimmed)) return trimmed.slice(0, 1000);
-  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
-    return trimmed;
+export function hexToRgba(hex: string, alphaPercent: number, fallbackHex = '#0f172a'): string {
+  const clean = sanitizeHexColor(hex, fallbackHex).slice(1);
+  let r = 15;
+  let g = 23;
+  let b = 42;
+  if (clean.length === 3) {
+    r = parseInt(clean[0] + clean[0], 16);
+    g = parseInt(clean[1] + clean[1], 16);
+    b = parseInt(clean[2] + clean[2], 16);
+  } else if (clean.length >= 6) {
+    r = parseInt(clean.slice(0, 2), 16);
+    g = parseInt(clean.slice(2, 4), 16);
+    b = parseInt(clean.slice(4, 6), 16);
   }
-  return '';
+  const alpha = Math.min(1, Math.max(0, alphaPercent / 100));
+  return `rgba(${r}, ${g}, ${b}, ${Number(alpha.toFixed(2))})`;
+}
+
+export function sanitizeSafeMediaUrl(val: unknown): string {
+  const { url } = normalizeWallpaperMediaInput(typeof val === 'string' ? val : '');
+  if (!url || url.length > 250000) return '';
+  return url;
 }
 
 export function sanitizeSafeHttpUrl(val: unknown): string {
@@ -226,6 +249,7 @@ export function normalizePlatformFeatureConfig(
     enableMailSystem: clampBool(raw.enableMailSystem, d.enableMailSystem),
     enableQrScanner: clampBool(raw.enableQrScanner, d.enableQrScanner),
     enableProfileShare: clampBool(raw.enableProfileShare, d.enableProfileShare),
+    allowQrDownload: clampBool(raw.allowQrDownload, d.allowQrDownload),
     enableFriendsSystem: clampBool(raw.enableFriendsSystem, d.enableFriendsSystem),
     enableSupportDesk: clampBool(raw.enableSupportDesk, d.enableSupportDesk),
     enableAboutPage: clampBool(raw.enableAboutPage, d.enableAboutPage),
@@ -246,6 +270,7 @@ export function normalizePlatformFeatureConfig(
     reservedMailHandles: reserved.length > 0 ? reserved : d.reservedMailHandles,
 
     allowImageSharing: clampBool(raw.allowImageSharing, d.allowImageSharing),
+    allowImageDownload: clampBool(raw.allowImageDownload, d.allowImageDownload),
     allowVoiceNotes: clampBool(raw.allowVoiceNotes, d.allowVoiceNotes),
     maxVoiceNoteSeconds: clampInt(raw.maxVoiceNoteSeconds, 15, 600, d.maxVoiceNoteSeconds),
     allowMessageEdit: clampBool(raw.allowMessageEdit, d.allowMessageEdit),
@@ -539,23 +564,44 @@ export function normalizeCustomChatTheme(
       .replace(/[^a-zA-Z0-9_-]/g, '_')
       .slice(0, 64) || `theme_${Date.now()}`;
 
+  const baseMode: ThemeBaseMode = raw.baseMode === 'light' ? 'light' : 'dark';
+  const fit: WallpaperFitMode =
+    raw.wallpaperFit === 'contain' || raw.wallpaperFit === 'repeat' ? raw.wallpaperFit : 'cover';
+  const position: WallpaperPositionMode =
+    raw.wallpaperPosition === 'top' || raw.wallpaperPosition === 'bottom'
+      ? raw.wallpaperPosition
+      : 'center';
+
+  const isLight = baseMode === 'light';
+
   return {
     id,
     name: (typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : 'Custom Theme').slice(0, 60),
     description: typeof raw.description === 'string' ? raw.description.trim().slice(0, 160) : '',
     isActive: raw.isActive !== false,
-    canvasBg: sanitizeHexColor(raw.canvasBg, '#0b1120'),
+    baseMode,
+    canvasBg: sanitizeHexColor(raw.canvasBg, isLight ? '#f4f6f9' : '#0b1120'),
     canvasWallpaperUrl: sanitizeSafeMediaUrl(raw.canvasWallpaperUrl),
-    panelBg: sanitizeHexColor(raw.panelBg, '#0f172a'),
-    cardBg: sanitizeHexColor(raw.cardBg, '#1e293b'),
-    borderColor: sanitizeHexColor(raw.borderColor, '#334155'),
+    wallpaperOverlayColor: sanitizeHexColor(
+      raw.wallpaperOverlayColor,
+      isLight ? '#ffffff' : '#060a14'
+    ),
+    wallpaperOpacity: clampInt(raw.wallpaperOpacity, 0, 85, 0),
+    wallpaperBlur: clampInt(raw.wallpaperBlur, 0, 20, 0),
+    wallpaperFit: fit,
+    wallpaperPosition: position,
+    wallpaperTileSize: clampInt(raw.wallpaperTileSize, 80, 480, 240),
+    panelBg: sanitizeHexColor(raw.panelBg, isLight ? '#f8fafc' : '#0f172a'),
+    panelOpacity: clampInt(raw.panelOpacity, 50, 100, 96),
+    cardBg: sanitizeHexColor(raw.cardBg, isLight ? '#ffffff' : '#1e293b'),
+    borderColor: sanitizeHexColor(raw.borderColor, isLight ? '#e2e8f0' : '#334155'),
     accentColor: sanitizeHexColor(raw.accentColor, '#10b981'),
     outgoingBubbleBg: sanitizeHexColor(raw.outgoingBubbleBg, '#059669'),
     outgoingTextColor: sanitizeHexColor(raw.outgoingTextColor, '#ffffff'),
-    incomingBubbleBg: sanitizeHexColor(raw.incomingBubbleBg, '#1e293b'),
-    incomingTextColor: sanitizeHexColor(raw.incomingTextColor, '#f8fafc'),
-    textPrimary: sanitizeHexColor(raw.textPrimary, '#f8fafc'),
-    textMuted: sanitizeHexColor(raw.textMuted, '#94a3b8'),
+    incomingBubbleBg: sanitizeHexColor(raw.incomingBubbleBg, isLight ? '#ffffff' : '#1e293b'),
+    incomingTextColor: sanitizeHexColor(raw.incomingTextColor, isLight ? '#0f172a' : '#f8fafc'),
+    textPrimary: sanitizeHexColor(raw.textPrimary, isLight ? '#0f172a' : '#f8fafc'),
+    textMuted: sanitizeHexColor(raw.textMuted, isLight ? '#475569' : '#94a3b8'),
     createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : nowIso,
     updatedAt: nowIso,
     createdBy: typeof raw.createdBy === 'string' && raw.createdBy ? raw.createdBy : SUPER_ADMIN_EMAIL,
@@ -717,15 +763,179 @@ export async function deleteCustomMailTemplate(templateId: string, templateName?
 }
 
 // ====================================================
-// Live Safe CSS Custom Theme Style Injector
+// Live Safe CSS Custom Theme & Wallpaper Style Injector
 // ====================================================
 
 const CUSTOM_THEME_STYLE_ID = 'anomah-custom-chat-theme-css';
 
-export function applyCustomChatThemeOverlay(theme: CustomChatTheme | null | undefined): void {
+export interface WallpaperStyleOptions {
+  overlayColor?: string;
+  position?: WallpaperPositionMode;
+  tileSize?: number;
+  blurPx?: number;
+}
+
+export interface PersonalWallpaperPrefs {
+  url?: string | null;
+  dim?: number;
+  overlayColor?: string | null;
+  blur?: number;
+  fit?: WallpaperFitMode | null;
+}
+
+function positionToCss(pos?: WallpaperPositionMode): string {
+  if (pos === 'top') return 'center top';
+  if (pos === 'bottom') return 'center bottom';
+  return 'center center';
+}
+
+export function buildWallpaperCssProps(
+  rawUrl?: string | null,
+  dimPercent = 0,
+  fit: WallpaperFitMode = 'cover',
+  options?: WallpaperStyleOptions
+): string {
+  const candidates = getWallpaperCandidateUrls(rawUrl);
+  if (candidates.length === 0) return '';
+
+  const clampedDim = clampInt(dimPercent, 0, 85, 0);
+  const overlayColor = sanitizeHexColor(options?.overlayColor, '#060a14');
+  const rgba = hexToRgba(overlayColor, clampedDim);
+  const urlLayers = candidates.map((u) => `url("${escapeCssUrl(u)}")`);
+  const hasScrim = clampedDim > 0;
+  const bgImage = hasScrim
+    ? `linear-gradient(${rgba}, ${rgba}), ${urlLayers.join(', ')}`
+    : urlLayers.join(', ');
+
+  const posCss = positionToCss(options?.position);
+  const tileSize = clampInt(options?.tileSize, 80, 480, 240);
+  const blurPx = clampInt(options?.blurPx, 0, 20, 0);
+  const filterCss =
+    blurPx > 0
+      ? `filter: blur(${blurPx}px) !important; transform: scale(${(1 + blurPx * 0.008).toFixed(3)}) !important;`
+      : `filter: none !important; transform: none !important;`;
+
+  if (fit === 'repeat') {
+    const sizes = [...(hasScrim ? ['100% 100%'] : []), ...urlLayers.map(() => `${tileSize}px auto`)].join(', ');
+    const repeats = [...(hasScrim ? ['no-repeat'] : []), ...urlLayers.map(() => 'repeat')].join(', ');
+    return `
+      background-image: ${bgImage} !important;
+      background-size: ${sizes} !important;
+      background-repeat: ${repeats} !important;
+      background-position: ${posCss} !important;
+      ${filterCss}
+    `;
+  }
+
+  const sizeValue = fit === 'contain' ? 'contain' : 'cover';
+  const sizes = [...(hasScrim ? ['100% 100%'] : []), ...urlLayers.map(() => sizeValue)].join(', ');
+  return `
+    background-image: ${bgImage} !important;
+    background-size: ${sizes} !important;
+    background-repeat: no-repeat !important;
+    background-position: ${posCss} !important;
+    ${filterCss}
+  `;
+}
+
+export function buildWallpaperReactStyle(
+  rawUrl?: string | null,
+  dimPercent = 0,
+  fit: WallpaperFitMode = 'cover',
+  options?: WallpaperStyleOptions
+): Record<string, string> {
+  const candidates = getWallpaperCandidateUrls(rawUrl);
+  if (candidates.length === 0) return {};
+
+  const clampedDim = clampInt(dimPercent, 0, 85, 0);
+  const overlayColor = sanitizeHexColor(options?.overlayColor, '#060a14');
+  const rgba = hexToRgba(overlayColor, clampedDim);
+  const urlLayers = candidates.map((u) => `url("${escapeCssUrl(u)}")`);
+  const hasScrim = clampedDim > 0;
+  const bgImage = hasScrim
+    ? `linear-gradient(${rgba}, ${rgba}), ${urlLayers.join(', ')}`
+    : urlLayers.join(', ');
+
+  const posCss = positionToCss(options?.position);
+  const tileSize = clampInt(options?.tileSize, 80, 480, 160);
+  const blurPx = clampInt(options?.blurPx, 0, 20, 0);
+  const blurStyle: Record<string, string> =
+    blurPx > 0
+      ? {
+          filter: `blur(${blurPx}px)`,
+          transform: `scale(${(1 + blurPx * 0.008).toFixed(3)})`,
+        }
+      : {};
+
+  if (fit === 'repeat') {
+    return {
+      backgroundImage: bgImage,
+      backgroundSize: [...(hasScrim ? ['100% 100%'] : []), ...urlLayers.map(() => `${tileSize}px auto`)].join(', '),
+      backgroundRepeat: [...(hasScrim ? ['no-repeat'] : []), ...urlLayers.map(() => 'repeat')].join(', '),
+      backgroundPosition: posCss,
+      ...blurStyle,
+    };
+  }
+
+  const sizeValue = fit === 'contain' ? 'contain' : 'cover';
+  return {
+    backgroundImage: bgImage,
+    backgroundSize: [...(hasScrim ? ['100% 100%'] : []), ...urlLayers.map(() => sizeValue)].join(', '),
+    backgroundRepeat: 'no-repeat',
+    backgroundPosition: posCss,
+    ...blurStyle,
+  };
+}
+
+export function applyCustomChatThemeOverlay(
+  theme: CustomChatTheme | null | undefined,
+  personal?: string | PersonalWallpaperPrefs | null,
+  personalWallpaperDim = 0
+): void {
   if (typeof document === 'undefined') return;
   let el = document.getElementById(CUSTOM_THEME_STYLE_ID) as HTMLStyleElement | null;
-  if (!theme || !theme.isActive) {
+
+  const personalPrefs: PersonalWallpaperPrefs =
+    typeof personal === 'string'
+      ? { url: personal, dim: personalWallpaperDim }
+      : personal || {};
+
+  const hasCustomTheme = Boolean(theme && theme.isActive);
+  const personalUrl = sanitizeSafeMediaUrl(personalPrefs.url || '');
+  const themeWallpaperUrl = hasCustomTheme ? sanitizeSafeMediaUrl(theme?.canvasWallpaperUrl || '') : '';
+  const effectiveWallpaperUrl = personalUrl || themeWallpaperUrl;
+
+  const defaultTint = hasCustomTheme && theme?.baseMode === 'light' ? '#ffffff' : '#060a14';
+  const effectiveDim = personalUrl
+    ? clampInt(personalPrefs.dim, 0, 85, 0)
+    : hasCustomTheme
+    ? clampInt(theme?.wallpaperOpacity, 0, 85, 0)
+    : 0;
+  const effectiveOverlayColor = personalUrl
+    ? sanitizeHexColor(personalPrefs.overlayColor, defaultTint)
+    : hasCustomTheme
+    ? sanitizeHexColor(theme?.wallpaperOverlayColor, defaultTint)
+    : defaultTint;
+  const effectiveBlur = personalUrl
+    ? clampInt(personalPrefs.blur, 0, 20, 0)
+    : hasCustomTheme
+    ? clampInt(theme?.wallpaperBlur, 0, 20, 0)
+    : 0;
+  const effectiveFit: WallpaperFitMode = personalUrl
+    ? personalPrefs.fit === 'contain' || personalPrefs.fit === 'repeat'
+      ? personalPrefs.fit
+      : 'cover'
+    : hasCustomTheme && theme?.wallpaperFit
+    ? theme.wallpaperFit
+    : 'cover';
+  const effectivePosition: WallpaperPositionMode =
+    !personalUrl && hasCustomTheme && theme?.wallpaperPosition ? theme.wallpaperPosition : 'center';
+  const effectiveTileSize =
+    !personalUrl && hasCustomTheme && typeof theme?.wallpaperTileSize === 'number'
+      ? clampInt(theme.wallpaperTileSize, 80, 480, 240)
+      : 240;
+
+  if (!hasCustomTheme && !effectiveWallpaperUrl) {
     if (el) el.remove();
     return;
   }
@@ -736,44 +946,99 @@ export function applyCustomChatThemeOverlay(theme: CustomChatTheme | null | unde
     document.head.appendChild(el);
   }
 
-  const wallpaperCss = theme.canvasWallpaperUrl
-    ? `background-image: linear-gradient(rgba(0,0,0,0.28), rgba(0,0,0,0.28)), url("${theme.canvasWallpaperUrl}"); background-size: cover; background-position: center;`
+  const wallpaperCss = effectiveWallpaperUrl
+    ? buildWallpaperCssProps(effectiveWallpaperUrl, effectiveDim, effectiveFit, {
+        overlayColor: effectiveOverlayColor,
+        position: effectivePosition,
+        tileSize: effectiveTileSize,
+        blurPx: effectiveBlur,
+      })
     : '';
 
-  // Safely build rules from strictly hex-validated palette tokens only
+  const backdropBlock = effectiveWallpaperUrl
+    ? `
+      html[data-theme] .chat-canvas-pattern,
+      .chat-canvas-pattern {
+        background-image: none !important;
+      }
+      html[data-theme] .chat-wallpaper-backdrop,
+      .chat-wallpaper-backdrop {
+        ${wallpaperCss}
+      }
+    `
+    : '';
+
+  if (!hasCustomTheme && effectiveWallpaperUrl) {
+    el.textContent = backdropBlock;
+    return;
+  }
+
+  if (!theme) return;
+
+  const panelOpacity = clampInt(theme.panelOpacity, 50, 100, 96);
+  const panelColor = panelOpacity < 100 ? hexToRgba(theme.panelBg, panelOpacity) : theme.panelBg;
+  const panelGlassCss =
+    panelOpacity < 100
+      ? 'backdrop-filter: blur(14px) !important; -webkit-backdrop-filter: blur(14px) !important;'
+      : '';
+
   el.textContent = `
-    html, body, #root, .chat-canvas-pattern {
+    html[data-theme],
+    html[data-theme] body,
+    html[data-theme] #root {
       background-color: ${theme.canvasBg} !important;
       color: ${theme.textPrimary} !important;
-      ${wallpaperCss}
     }
-    .bg-slate-950, .bg-slate-950\\/95, .bg-slate-950\\/90, .bg-slate-950\\/80, .bg-slate-950\\/70, .bg-slate-950\\/60 {
-      background-color: ${theme.panelBg} !important;
+    html[data-theme] .bg-slate-950:not(.chat-canvas-pattern):not(.anomah-mail-pane),
+    html[data-theme] .bg-slate-950\\/95:not(.chat-canvas-pattern):not(.anomah-mail-pane),
+    html[data-theme] .bg-slate-950\\/90:not(.chat-canvas-pattern):not(.anomah-mail-pane),
+    html[data-theme] .bg-slate-950\\/80:not(.chat-canvas-pattern):not(.anomah-mail-pane),
+    html[data-theme] .bg-slate-950\\/70:not(.chat-canvas-pattern):not(.anomah-mail-pane),
+    html[data-theme] .bg-slate-950\\/60:not(.chat-canvas-pattern):not(.anomah-mail-pane) {
+      background-color: ${panelColor} !important;
+      ${panelGlassCss}
     }
-    .bg-slate-900, .bg-slate-900\\/95, .bg-slate-900\\/90, .bg-slate-900\\/80, .bg-slate-900\\/60 {
+    html[data-theme] .bg-slate-900:not(.chat-canvas-pattern):not(.anomah-mail-pane),
+    html[data-theme] .bg-slate-900\\/95:not(.chat-canvas-pattern):not(.anomah-mail-pane),
+    html[data-theme] .bg-slate-900\\/90:not(.chat-canvas-pattern):not(.anomah-mail-pane),
+    html[data-theme] .bg-slate-900\\/80:not(.chat-canvas-pattern):not(.anomah-mail-pane),
+    html[data-theme] .bg-slate-900\\/60:not(.chat-canvas-pattern):not(.anomah-mail-pane) {
       background-color: ${theme.cardBg} !important;
     }
-    .bg-slate-800\\/90, .bg-slate-800\\/95 {
+    html[data-theme] .bg-slate-800\\/90,
+    html[data-theme] .bg-slate-800\\/95 {
       background-color: ${theme.incomingBubbleBg} !important;
       color: ${theme.incomingTextColor} !important;
       border-color: ${theme.borderColor} !important;
     }
-    .border-slate-800, .border-slate-700 {
+    html[data-theme] .border-slate-800,
+    html[data-theme] .border-slate-700 {
       border-color: ${theme.borderColor} !important;
     }
-    .bg-emerald-600 {
+    html[data-theme] .bg-emerald-600 {
       background-color: ${theme.outgoingBubbleBg} !important;
       color: ${theme.outgoingTextColor} !important;
     }
-    .text-emerald-400 {
+    html[data-theme] .bg-emerald-600 .text-white,
+    html[data-theme] .bg-emerald-600.text-white {
+      color: ${theme.outgoingTextColor} !important;
+    }
+    html[data-theme] .text-emerald-400 {
       color: ${theme.accentColor} !important;
     }
-    .text-slate-400 {
+    html[data-theme] .text-slate-400 {
       color: ${theme.textMuted} !important;
     }
-    .chat-list-item-active {
+    html[data-theme] .chat-list-item-active {
       background-color: ${theme.cardBg} !important;
       box-shadow: inset 3px 0 0 ${theme.accentColor};
     }
+    html[data-theme] .chat-canvas-pattern,
+    .chat-canvas-pattern {
+      background-color: ${theme.canvasBg} !important;
+      color: ${theme.textPrimary} !important;
+    }
+    ${backdropBlock}
   `;
 }
+

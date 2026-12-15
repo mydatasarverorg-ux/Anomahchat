@@ -29,6 +29,10 @@ import {
   backfillDirectoryFromUsers,
   subscribeToAllChatsForAdmin,
   subscribeToChatMessagesForAdmin,
+  subscribeToAllMailsForAdmin,
+  subscribeToMailRepliesForAdmin,
+  deleteAdminMail,
+  deleteAdminMailReply,
   SUPER_ADMIN_EMAIL,
   isSuperAdmin,
   extractPhoneDigits,
@@ -83,6 +87,9 @@ import type {
   DeviceSession,
   ChatRoom,
   ChatMessage,
+  AnomahMail,
+  MailCategory,
+  MailReply,
   NewDeviceApprovalMode,
   SupportTicket,
   UserFeatureOverrides,
@@ -100,6 +107,7 @@ import { AdminOverviewTab } from './admin/AdminOverviewTab';
 import { AdminUsersTab } from './admin/AdminUsersTab';
 import { AdminSecurityPolicyTab } from './admin/AdminSecurityPolicyTab';
 import { AdminChatAuditTab } from './admin/AdminChatAuditTab';
+import { AdminMailAuditTab, type AdminMailFilterMode } from './admin/AdminMailAuditTab';
 import { AdminRecoveryTab } from './admin/AdminRecoveryTab';
 import { AdminReportsTab } from './admin/AdminReportsTab';
 import { AdminAnnouncementsTab } from './admin/AdminAnnouncementsTab';
@@ -113,7 +121,7 @@ import { AdminModals } from './admin/AdminModals';
 
 interface AdminModalProps {
   onClose: () => void;
-  onEnterGhostMode?: (user: UserProfile, targetChatId?: string) => void;
+  onEnterGhostMode?: (user: UserProfile, targetChatId?: string, targetView?: 'chats' | 'mail') => void;
 }
 
 export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
@@ -170,6 +178,15 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
   const [mobileChatView, setMobileChatView] = useState<'list' | 'messages'>('list');
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
 
+  const [allMails, setAllMails] = useState<AnomahMail[]>([]);
+  const [mailSearch, setMailSearch] = useState('');
+  const [selectedMail, setSelectedMail] = useState<AnomahMail | null>(null);
+  const [mailReplies, setMailReplies] = useState<MailReply[]>([]);
+  const [mailFilter, setMailFilter] = useState<AdminMailFilterMode>('all');
+  const [mailCategoryFilter, setMailCategoryFilter] = useState<'all' | MailCategory>('all');
+  const [targetUserMailFilter, setTargetUserMailFilter] = useState<UserProfile | null>(null);
+  const [mobileMailView, setMobileMailView] = useState<'list' | 'thread'>('list');
+
   const handleInspectUserChats = (targetUser: UserProfile) => {
     if (isUserAccountDeleted(targetUser)) {
       setActionErrorMsg(
@@ -188,6 +205,29 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
       (c) => c.participantIds && c.participantIds.includes(targetUser.userId)
     );
     setSelectedChat(userChats.length > 0 ? userChats[0] : null);
+  };
+
+  const handleInspectUserMails = (targetUser: UserProfile) => {
+    if (isUserAccountDeleted(targetUser)) {
+      setActionErrorMsg(
+        language === 'bn'
+          ? 'এই অ্যাকাউন্টটি স্থায়ীভাবে ডিলিট হয়ে গেছে — মেইল পরিদর্শন বন্ধ আছে।'
+          : 'This account has been permanently deleted — mail inspection is disabled.'
+      );
+      return;
+    }
+    setTargetUserMailFilter(targetUser);
+    setMailFilter('all');
+    setSelectedDossierUser(null);
+    setActiveTab('mail_audit');
+    const userMails = allMails.filter(
+      (m) =>
+        m.senderUid === targetUser.userId ||
+        m.recipientUid === targetUser.userId ||
+        (m.participantIds && m.participantIds.includes(targetUser.userId))
+    );
+    setSelectedMail(userMails.length > 0 ? userMails[0] : null);
+    setMobileMailView(userMails.length > 0 ? 'thread' : 'list');
   };
 
   const handleInspectReportChat = (chatId: string, highlightMessageId?: string) => {
@@ -426,6 +466,20 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
     }
     return subscribeToChatMessagesForAdmin(selectedChat.id, (msgs) => setChatMessages(msgs));
   }, [selectedChat]);
+
+  useEffect(() => subscribeToAllMailsForAdmin((data) => setAllMails(data)), []);
+
+  const activeSelectedMail = selectedMail
+    ? allMails.find((m) => m.id === selectedMail.id) || null
+    : null;
+
+  useEffect(() => {
+    if (!activeSelectedMail?.id) {
+      setMailReplies([]);
+      return;
+    }
+    return subscribeToMailRepliesForAdmin(activeSelectedMail.id, (reps) => setMailReplies(reps));
+  }, [activeSelectedMail?.id]);
 
   useEffect(() => subscribeToRecoveryRequests((data) => setRecoveryRequests(data)), []);
   useEffect(() => subscribeToReports((data) => setReports(data)), []);
@@ -1071,19 +1125,24 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
     (s) => s.status === 'pending' || s.status === 'in_review'
   ).length;
   const totalChatsCount = allChats.length;
+  const totalMailsCount = allMails.length;
 
   const safeEnterGhostMode = onEnterGhostMode
-    ? (targetUser: UserProfile, targetChatId?: string) => {
+    ? (targetUser: UserProfile, targetChatId?: string, targetView?: 'chats' | 'mail') => {
         if (isUserAccountDeleted(targetUser)) {
           setActionErrorMsg(
             language === 'bn'
-              ? 'ডিলিট হওয়া অ্যাকাউন্টের ডিএম ইনবক্সে প্রবেশ করা যাবে না।'
-              : 'Cannot enter DM inbox of a permanently deleted account.'
+              ? 'ডিলিট হওয়া অ্যাকাউন্টের ইনবক্সে প্রবেশ করা যাবে না।'
+              : 'Cannot enter inbox of a permanently deleted account.'
           );
           return;
         }
-        onEnterGhostMode(targetUser, targetChatId);
+        onEnterGhostMode(targetUser, targetChatId, targetView);
       }
+    : undefined;
+
+  const safeEnterGhostMail = safeEnterGhostMode
+    ? (targetUser: UserProfile) => safeEnterGhostMode(targetUser, undefined, 'mail')
     : undefined;
 
   const filteredUsers = usersList.filter((u) => {
@@ -1132,6 +1191,46 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
       (p) => p.displayName?.toLowerCase().includes(term) || p.email?.toLowerCase().includes(term)
     );
     return nameMatch || memberMatch;
+  });
+
+  const filteredMails = allMails.filter((m) => {
+    if (
+      targetUserMailFilter &&
+      m.senderUid !== targetUserMailFilter.userId &&
+      m.recipientUid !== targetUserMailFilter.userId &&
+      !(m.participantIds || []).includes(targetUserMailFilter.userId)
+    ) {
+      return false;
+    }
+
+    if (mailFilter === 'inbox' && targetUserMailFilter && m.recipientUid !== targetUserMailFilter.userId) {
+      return false;
+    }
+    if (mailFilter === 'sent' && targetUserMailFilter && m.senderUid !== targetUserMailFilter.userId) {
+      return false;
+    }
+    if (mailFilter === 'with_media' && !m.attachmentUrl) return false;
+    if (mailFilter === 'with_replies' && (m.replyCount || 0) <= 0) return false;
+    if (
+      mailFilter === 'trashed' &&
+      (m.trashedBy?.length || 0) === 0 &&
+      (m.deletedBy?.length || 0) === 0
+    ) {
+      return false;
+    }
+
+    if (mailCategoryFilter !== 'all' && m.category !== mailCategoryFilter) return false;
+
+    if (!mailSearch.trim()) return true;
+    const term = mailSearch.trim().toLowerCase();
+    return (
+      m.subject?.toLowerCase().includes(term) ||
+      m.body?.toLowerCase().includes(term) ||
+      m.senderName?.toLowerCase().includes(term) ||
+      m.recipientName?.toLowerCase().includes(term) ||
+      m.senderAddress?.toLowerCase().includes(term) ||
+      m.recipientAddress?.toLowerCase().includes(term)
+    );
   });
 
   const recoveryCounts = {
@@ -1239,6 +1338,10 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
     chat_audit: {
       group: language === 'bn' ? 'মনিটরিং' : 'Monitoring',
       label: t('adminTabChatAudit'),
+    },
+    mail_audit: {
+      group: language === 'bn' ? 'মনিটরিং' : 'Monitoring',
+      label: t('adminTabMailAudit'),
     },
     reports: {
       group: language === 'bn' ? 'মনিটরিং' : 'Monitoring',
@@ -1375,6 +1478,7 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
             onSelectTab={(tab) => setActiveTab(tab)}
             totalUsersCount={totalUsersCount}
             totalChatsCount={totalChatsCount}
+            totalMailsCount={totalMailsCount}
             pendingRecoveryCount={pendingRecoveryCount}
             pendingSupportCount={pendingSupportCount}
             pendingReportsCount={pendingReportsCount}
@@ -1384,7 +1488,7 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
 
           <div
             className={`flex-1 min-w-0 min-h-0 bg-slate-900 ${
-              activeTab === 'chat_audit'
+              activeTab === 'chat_audit' || activeTab === 'mail_audit'
                 ? 'flex flex-col p-2.5 sm:p-4 md:p-5 overflow-hidden'
                 : 'overflow-y-auto p-4 sm:p-6'
             }`}
@@ -1396,6 +1500,7 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
                 totalUsersCount={totalUsersCount}
                 onlineUsersCount={onlineUsersCount}
                 totalChatsCount={totalChatsCount}
+                totalMailsCount={totalMailsCount}
                 pendingRecoveryCount={pendingRecoveryCount}
                 pendingReportsCount={pendingReportsCount}
                 bannedUsersCount={bannedUsersCount}
@@ -1415,6 +1520,7 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
                 setUserFilter={setUserFilter}
                 onOpenDossier={(u) => setSelectedDossierUser(u)}
                 onInspectChats={handleInspectUserChats}
+                onInspectMails={handleInspectUserMails}
                 onEnterGhostMode={safeEnterGhostMode}
                 onUnban={handleConfirmUnban}
                 onOpenBan={(u) => {
@@ -1502,6 +1608,70 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
                   }
                 } catch (err) {
                   setActionErrorMsg(extractReadableError(err, 'Failed to delete message.'));
+                }
+              }}
+            />
+          )}
+
+          {activeTab === 'mail_audit' && (
+            <AdminMailAuditTab
+              language={language}
+              usersList={usersList}
+              allMails={allMails}
+              filteredMails={filteredMails}
+              selectedMail={activeSelectedMail}
+              setSelectedMail={setSelectedMail}
+              mailReplies={mailReplies}
+              mailSearch={mailSearch}
+              setMailSearch={setMailSearch}
+              mailFilter={mailFilter}
+              setMailFilter={setMailFilter}
+              mailCategoryFilter={mailCategoryFilter}
+              setMailCategoryFilter={setMailCategoryFilter}
+              targetUserMailFilter={targetUserMailFilter}
+              setTargetUserMailFilter={setTargetUserMailFilter}
+              mobileMailView={mobileMailView}
+              setMobileMailView={setMobileMailView}
+              onInspectUserMails={handleInspectUserMails}
+              onOpenDossier={(u) => setSelectedDossierUser(u)}
+              onEnterGhostMail={safeEnterGhostMail}
+              onOpenWarn={(u, text) => {
+                if (isUserAccountDeleted(u)) return;
+                setWarnTarget(u);
+                setWarnText(text);
+              }}
+              onOpenBan={(u, reason) => {
+                if (isSuperAdmin(u.email) || isUserAccountDeleted(u)) return;
+                setBanTarget(u);
+                setBanReason(reason.slice(0, 500));
+                setBanDuration('7');
+              }}
+              onDeleteMail={async (mailId) => {
+                if (!user?.email) return;
+                try {
+                  const deleted = await deleteAdminMail(mailId, user.email, 'Admin mail audit moderation');
+                  if (deleted) {
+                    setSelectedMail(null);
+                    setMobileMailView('list');
+                    showSuccessBanner(
+                      language === 'bn' ? '@anomah.me মেইলটি সম্পূর্ণ মুছে ফেলা হয়েছে।' : 'Deleted @anomah.me mail thread.'
+                    );
+                  }
+                } catch (err) {
+                  setActionErrorMsg(extractReadableError(err, 'Failed to delete mail.'));
+                }
+              }}
+              onDeleteMailReply={async (mailId, replyId) => {
+                if (!user?.email) return;
+                try {
+                  const deleted = await deleteAdminMailReply(mailId, replyId, user.email);
+                  if (deleted) {
+                    showSuccessBanner(
+                      language === 'bn' ? 'মেইলের রিপ্লাইটি ডিলিট করা হয়েছে।' : 'Deleted mail reply.'
+                    );
+                  }
+                } catch (err) {
+                  setActionErrorMsg(extractReadableError(err, 'Failed to delete mail reply.'));
                 }
               }}
             />
@@ -1735,7 +1905,9 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
         onCloseDossier={() => setSelectedDossierUser(null)}
         onConfirmUnban={handleConfirmUnban}
         onInspectUserChats={handleInspectUserChats}
+        onInspectUserMails={handleInspectUserMails}
         onEnterGhostMode={safeEnterGhostMode}
+        onEnterGhostMail={safeEnterGhostMail}
         isClearingLock={isClearingLock}
         onClearUserAppLock={handleClearUserAppLock}
         get7DayActivity={get7DayActivity}

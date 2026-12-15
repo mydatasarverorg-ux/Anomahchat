@@ -91,7 +91,7 @@ export function DesktopNavRail({
         </button>
 
         {/* Anomah Mail (@anomah.me) - Auto-reflows when disabled */}
-        {!ghostUser && features.enableMailSystem && (
+        {features.enableMailSystem && (
           <button
             type="button"
             onClick={onOpenMail}

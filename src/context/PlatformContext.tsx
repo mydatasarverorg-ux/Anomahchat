@@ -41,7 +41,7 @@ const PlatformContext = createContext<PlatformContextValue>({
 });
 
 export function PlatformProvider({ children }: { children: React.ReactNode }) {
-  const { user, firebaseUser, publicAuthFlags } = useAuth();
+  const { user, firebaseUser, publicAuthFlags, theme } = useAuth();
   const [rawFeatures, setRawFeatures] = useState<PlatformFeatureConfig>(
     DEFAULT_PLATFORM_FEATURE_CONFIG
   );
@@ -116,16 +116,58 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     [mailTemplates]
   );
 
-  // Apply user's selected custom theme overlay (if active & theme switching allowed)
+  // Apply user's selected custom theme and/or personal wallpaper overlay + sync light/dark baseMode
   useEffect(() => {
-    const selectedId = user?.customThemeId;
-    if (!selectedId || !features.allowThemeSwitching) {
-      applyCustomChatThemeOverlay(null);
+    const syncBaseAttribute = (mode: string, metaHex: string) => {
+      document.documentElement.setAttribute('data-theme', mode);
+      const themeMeta = document.querySelector('meta[name="theme-color"]');
+      if (themeMeta) {
+        themeMeta.setAttribute('content', metaHex);
+      }
+    };
+
+    if (!features.allowThemeSwitching) {
+      syncBaseAttribute(
+        theme,
+        theme === 'minimal-light' ? '#f8fafc' : theme === 'telegram-blue' ? '#0e1621' : '#0b1120'
+      );
+      applyCustomChatThemeOverlay(null, null, 0);
       return;
     }
-    const found = activeCustomThemes.find((t) => t.id === selectedId) || null;
-    applyCustomChatThemeOverlay(found);
-  }, [user?.customThemeId, activeCustomThemes, features.allowThemeSwitching]);
+
+    const selectedId = user?.customThemeId;
+    const found = selectedId
+      ? activeCustomThemes.find((t) => t.id === selectedId) || null
+      : null;
+
+    if (found) {
+      const targetAttr = found.baseMode === 'light' ? 'minimal-light' : 'deep-slate';
+      syncBaseAttribute(targetAttr, found.panelBg || (found.baseMode === 'light' ? '#f8fafc' : '#0b1120'));
+    } else {
+      syncBaseAttribute(
+        theme,
+        theme === 'minimal-light' ? '#f8fafc' : theme === 'telegram-blue' ? '#0e1621' : '#0b1120'
+      );
+    }
+
+    applyCustomChatThemeOverlay(found, {
+      url: user?.customWallpaperUrl || '',
+      dim: typeof user?.customWallpaperDim === 'number' ? user.customWallpaperDim : 0,
+      overlayColor: user?.customWallpaperOverlayColor || null,
+      blur: typeof user?.customWallpaperBlur === 'number' ? user.customWallpaperBlur : 0,
+      fit: user?.customWallpaperFit || 'cover',
+    });
+  }, [
+    theme,
+    user?.customThemeId,
+    user?.customWallpaperUrl,
+    user?.customWallpaperDim,
+    user?.customWallpaperOverlayColor,
+    user?.customWallpaperBlur,
+    user?.customWallpaperFit,
+    activeCustomThemes,
+    features.allowThemeSwitching,
+  ]);
 
   const value = useMemo(
     () => ({

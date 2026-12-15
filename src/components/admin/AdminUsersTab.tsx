@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Eye,
   Lock,
+  Mail,
   MessageSquare,
   Phone,
   Search,
@@ -34,6 +35,7 @@ interface AdminUsersTabProps {
   setUserFilter: (val: 'all' | 'active' | 'banned' | 'warned' | 'online' | 'deleted') => void;
   onOpenDossier: (u: UserProfile) => void;
   onInspectChats: (u: UserProfile) => void;
+  onInspectMails?: (u: UserProfile) => void;
   onEnterGhostMode?: (u: UserProfile) => void;
   onUnban: (u: UserProfile) => void;
   onOpenBan: (u: UserProfile) => void;
@@ -56,6 +58,7 @@ export function AdminUsersTab({
   setUserFilter,
   onOpenDossier,
   onInspectChats,
+  onInspectMails,
   onEnterGhostMode,
   onUnban,
   onOpenBan,
@@ -341,6 +344,16 @@ export function AdminUsersTab({
                         <MessageSquare className="w-3.5 h-3.5" />
                         <span>{t('inspectUserChatsBtn')}</span>
                       </button>
+
+                      {onInspectMails && (
+                        <button
+                          onClick={() => onInspectMails(u)}
+                          className="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-emerald-400 rounded-lg text-[11px] font-medium transition cursor-pointer border border-slate-800 inline-flex items-center gap-1 whitespace-nowrap"
+                        >
+                          <Mail className="w-3.5 h-3.5" />
+                          <span>{bn ? 'মেইল দেখুন' : 'View Mails'}</span>
+                        </button>
+                      )}
 
                       {onEnterGhostMode && (
                         <button

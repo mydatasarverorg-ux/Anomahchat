@@ -133,6 +133,14 @@ export function AdminFeatureControlsTab({
       },
       {
         section: 'modules',
+        key: 'allowQrDownload',
+        title: bn ? 'QR কোড ডাউনলোড (সেভ QR)' : 'QR Code Image Download',
+        desc: bn
+          ? 'অফ করলে প্রোফাইল ও গ্রুপ QR কার্ড থেকে ডাউনলোড বাটন বন্ধ থাকবে।'
+          : 'Allow users to save profile and group QR cards as images.',
+      },
+      {
+        section: 'modules',
         key: 'enableFriendsSystem',
         title: bn ? 'ফ্রেন্ডস ও রিকোয়েস্ট ট্যাব' : 'Friends & Requests Module',
         desc: bn ? 'অফ করলে নেভিগেশন থেকে Friends ট্যাব সরে যাবে।' : 'Show/hide Friends tab cleanly.',
@@ -218,6 +226,14 @@ export function AdminFeatureControlsTab({
         key: 'allowImageSharing',
         title: bn ? 'চ্যাটে ছবি পাঠানো' : 'Chat Image Sharing',
         desc: bn ? 'চ্যাটে ইমেজ আপলোড বাটন চালু/বন্ধ।' : 'Allow sending images in chats.',
+      },
+      {
+        section: 'chat_calls',
+        key: 'allowImageDownload',
+        title: bn ? 'চ্যাট ও মেইলের ছবি ডাউনলোড' : 'Image & Media Download',
+        desc: bn
+          ? 'অফ করলে ইউজাররা চ্যাটের ছবি প্রিভিউ বা মেনু থেকে ডাউনলোড করতে পারবে না।'
+          : 'Allow users to download/save shared images from chat & mail.',
       },
       {
         section: 'chat_calls',

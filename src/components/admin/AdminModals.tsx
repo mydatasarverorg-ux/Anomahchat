@@ -53,7 +53,9 @@ interface AdminModalsProps {
   onCloseDossier: () => void;
   onConfirmUnban: (u: UserProfile) => void;
   onInspectUserChats: (u: UserProfile) => void;
+  onInspectUserMails?: (u: UserProfile) => void;
   onEnterGhostMode?: (u: UserProfile) => void;
+  onEnterGhostMail?: (u: UserProfile) => void;
   isClearingLock: boolean;
   onClearUserAppLock: () => void;
   get7DayActivity: (u: UserProfile) => { days: { dateStr: string; label: string; minutes: number }[]; maxVal: number };
@@ -112,7 +114,9 @@ export function AdminModals({
   onCloseDossier,
   onConfirmUnban,
   onInspectUserChats,
+  onInspectUserMails,
   onEnterGhostMode,
+  onEnterGhostMail,
   isClearingLock,
   onClearUserAppLock,
   get7DayActivity,
@@ -360,6 +364,16 @@ export function AdminModals({
                     <span>{t('inspectUserChatsBtn')}</span>
                   </button>
 
+                  {onInspectUserMails && (
+                    <button
+                      onClick={() => onInspectUserMails(selectedDossierUser)}
+                      className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-emerald-300 rounded-xl text-xs font-semibold cursor-pointer transition flex items-center gap-1.5 border border-slate-700"
+                    >
+                      <Mail className="w-4 h-4 text-emerald-400" />
+                      <span>{language === 'bn' ? 'মেইল দেখুন' : 'View Mails'}</span>
+                    </button>
+                  )}
+
                   {onEnterGhostMode && (
                     <button
                       onClick={() => onEnterGhostMode(selectedDossierUser)}
@@ -367,6 +381,16 @@ export function AdminModals({
                     >
                       <Eye className="w-4 h-4" />
                       <span>{t('enterDmInboxBtn')}</span>
+                    </button>
+                  )}
+
+                  {onEnterGhostMail && (
+                    <button
+                      onClick={() => onEnterGhostMail(selectedDossierUser)}
+                      className="px-3.5 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl text-xs font-bold cursor-pointer transition shadow flex items-center gap-1.5"
+                    >
+                      <Mail className="w-4 h-4" />
+                      <span>{language === 'bn' ? 'লাইভ মেইল' : 'Live Mail'}</span>
                     </button>
                   )}
                 </div>

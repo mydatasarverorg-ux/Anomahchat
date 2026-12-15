@@ -25,6 +25,7 @@ import { auth as primaryAuth, db } from '../firebase/config';
 import { isSuperAdmin, logAdminAction } from './adminService';
 import { syncChatLastMessageFromLatest } from './chatService';
 import { APP_VERSION } from '../utils/appVersion';
+import { downloadJsonObject } from '../utils/mediaDownload';
 import type { ChatMessage, ChatRoom } from '../types/chat';
 
 export const DRIVE_BACKUP_SCOPES = ['https://www.googleapis.com/auth/drive.file'] as const;
@@ -650,15 +651,7 @@ export async function deleteDriveBackupFile(fileId: string): Promise<void> {
 export function triggerLocalBackupDownload(payload: ChatBackupPayload): void {
   const dateTag = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
   const fileName = `anomah-chat-backup-${payload.scope}-${dateTag}.json`;
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 2500);
+  void downloadJsonObject(payload, fileName);
 }
 
 async function deleteDocListInBatches(

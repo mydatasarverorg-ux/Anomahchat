@@ -32,6 +32,13 @@ body,
   background-size: 136px 136px;
 }
 
+.chat-wallpaper-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
 [data-theme="minimal-light"] .chat-canvas-pattern {
   background-color: #ebeef2 !important;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120' fill='none'%3E%3Cg stroke='rgba(15,23,42,0.055)' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 22h16a4 4 0 0 1 4 4v9a4 4 0 0 1-4 4H24l-5 4v-4h-1a4 4 0 0 1-4-4v-9a4 4 0 0 1 4-4Z'/%3E%3Ccircle cx='88' cy='28' r='7'/%3E%3Cpath d='M85 28h6M88 25v6'/%3E%3Cpath d='M72 82h18a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4h-2v4l-5-4H72a4 4 0 0 1-4-4v-8a4 4 0 0 1 4-4Z'/%3E%3Cpath d='M26 78l4 8-8 2 4-10Z'/%3E%3Ccircle cx='54' cy='54' r='2.5'/%3E%3Cpath d='M104 62l3-3 3 3-3 3-3-3Z'/%3E%3C/g%3E%3C/svg%3E");

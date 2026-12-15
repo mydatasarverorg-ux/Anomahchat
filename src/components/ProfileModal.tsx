@@ -15,10 +15,13 @@ import { PWAInstallButton } from './PWAInstallButton';
 import { QrScannerModal } from './QrScannerModal';
 import { ProfileSecuritySection } from './profile/ProfileSecuritySection';
 import { ProfileDevicesSection } from './profile/ProfileDevicesSection';
+import { buildWallpaperReactStyle } from '../services/platformConfigService';
+import { probeWallpaperImage } from '../utils/mediaUrl';
 import type {
   SupportTicket,
   SupportTicketCategory,
   ThemeMode,
+  WallpaperFitMode,
 } from '../types/chat';
 import {
   X,
@@ -49,8 +52,14 @@ import {
   Clock,
   ShieldCheck,
   Sparkles,
+  Upload,
+  HelpCircle,
+  Copy,
+  Maximize2,
+  Minimize2,
+  SlidersHorizontal,
 } from 'lucide-react';
-import { compressAvatarForProfile } from '../utils/imageCompressor';
+import { compressAvatarForProfile, compressWallpaperForTheme } from '../utils/imageCompressor';
 import {
   AVATAR_COLOR_PALETTE,
   MAX_AVATAR_URL_LENGTH,
@@ -124,12 +133,20 @@ export function ProfileModal({
 
   const { language, setLanguage, t } = useLanguage();
   const { features, aboutConfig, activeCustomThemes } = usePlatform();
+  const activeCustomTheme =
+    activeCustomThemes.find((ct) => ct.id === user?.customThemeId) || null;
   const bn = language === 'bn';
   const isUserSuperAdmin = isSuperAdmin(user?.email) && Boolean(firebaseUser?.emailVerified);
 
   const [activeTab, setActiveTab] = useState<ProfileTabId>(
     initialTab === 'language' ? 'appearance' : initialTab
   );
+  const [appearanceSection, setAppearanceSection] = useState<'themes' | 'wallpaper' | 'prefs'>(
+    initialTab === 'language' ? 'prefs' : 'themes'
+  );
+  const [openProfileInfo, setOpenProfileInfo] = useState<string | null>(null);
+  const [copiedUsername, setCopiedUsername] = useState(false);
+  const [personalPreviewExpanded, setPersonalPreviewExpanded] = useState(false);
 
   // Profile Fields
   const defaultAbout = 'Available | Using Anomah Chat';
@@ -197,15 +214,88 @@ export function ProfileModal({
   const [supportBody, setSupportBody] = useState('');
   const [supportBusy, setSupportBusy] = useState(false);
 
+  // Personal Chat Wallpaper State
+  const [personalWallpaperDraft, setPersonalWallpaperDraft] = useState(
+    user?.customWallpaperUrl || ''
+  );
+  const [personalWallpaperDim, setPersonalWallpaperDim] = useState(
+    typeof user?.customWallpaperDim === 'number' ? user.customWallpaperDim : 0
+  );
+  const [personalWallpaperOverlayColor, setPersonalWallpaperOverlayColor] = useState(
+    user?.customWallpaperOverlayColor || (theme === 'minimal-light' ? '#ffffff' : '#060a14')
+  );
+  const [personalWallpaperBlur, setPersonalWallpaperBlur] = useState(
+    typeof user?.customWallpaperBlur === 'number' ? user.customWallpaperBlur : 0
+  );
+  const [personalWallpaperFit, setPersonalWallpaperFit] = useState<WallpaperFitMode>(
+    user?.customWallpaperFit || 'cover'
+  );
+  const [personalWallpaperBusy, setPersonalWallpaperBusy] = useState(false);
+  const [personalWallpaperMsg, setPersonalWallpaperMsg] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
+  const personalWallpaperFileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setPersonalWallpaperDraft(user?.customWallpaperUrl || '');
+    setPersonalWallpaperDim(
+      typeof user?.customWallpaperDim === 'number' ? user.customWallpaperDim : 0
+    );
+    setPersonalWallpaperOverlayColor(
+      user?.customWallpaperOverlayColor || (theme === 'minimal-light' ? '#ffffff' : '#060a14')
+    );
+    setPersonalWallpaperBlur(
+      typeof user?.customWallpaperBlur === 'number' ? user.customWallpaperBlur : 0
+    );
+    setPersonalWallpaperFit(user?.customWallpaperFit || 'cover');
+  }, [
+    user?.customWallpaperUrl,
+    user?.customWallpaperDim,
+    user?.customWallpaperOverlayColor,
+    user?.customWallpaperBlur,
+    user?.customWallpaperFit,
+    theme,
+  ]);
+
   const flashSuccess = (msg: string, ms = 3500) => {
     setErrorMessage(null);
     setSuccessMessage(msg);
     setTimeout(() => setSuccessMessage(null), ms);
   };
 
+  const toggleProfileInfo = (key: string) =>
+    setOpenProfileInfo((prev) => (prev === key ? null : key));
+
+  const renderProfileInfoBtn = (key: string, label: string) => (
+    <button
+      type="button"
+      onClick={() => toggleProfileInfo(key)}
+      aria-label={label}
+      aria-expanded={openProfileInfo === key}
+      className={`p-0.5 rounded-full transition cursor-pointer shrink-0 ${
+        openProfileInfo === key
+          ? 'text-emerald-400'
+          : 'text-slate-500 hover:text-emerald-400'
+      }`}
+    >
+      <HelpCircle className="w-3.5 h-3.5" />
+    </button>
+  );
+
+  const renderProfileInfoBox = (key: string, textBn: string, textEn: string) =>
+    openProfileInfo === key ? (
+      <p className="text-[11px] leading-relaxed text-emerald-200/95 bg-emerald-950/35 border border-emerald-500/25 rounded-xl px-3 py-2 mt-1.5">
+        {bn ? textBn : textEn}
+      </p>
+    ) : null;
+
   useEffect(() => {
     if (initialTab) {
       setActiveTab(initialTab === 'language' ? 'appearance' : initialTab);
+      if (initialTab === 'language') {
+        setAppearanceSection('prefs');
+      }
     }
   }, [initialTab]);
 
@@ -820,9 +910,9 @@ export function ProfileModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 animate-in fade-in select-none">
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-4xl h-[90vh] sm:h-[88vh] max-h-[760px] flex flex-col shadow-2xl overflow-hidden relative">
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-5xl h-[93vh] sm:h-[88vh] max-h-[800px] flex flex-col shadow-2xl overflow-hidden relative">
         {/* Clean Single-Row Modal Header */}
-        <div className="h-14 px-4 sm:px-5 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-4 shrink-0">
+        <div className="h-14 px-4 sm:px-5 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -839,15 +929,30 @@ export function ProfileModal({
             </h2>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer shrink-0"
-            title={t('close')}
-            aria-label={t('close')}
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {isUserSuperAdmin && onOpenAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenAdmin();
+                }}
+                className="sm:hidden px-2.5 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[11px] font-semibold text-emerald-400 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <Shield className="w-3.5 h-3.5" />
+                <span>{bn ? 'অ্যাডমিন' : 'Admin'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer shrink-0"
+              title={t('close')}
+              aria-label={t('close')}
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Standard 2-Pane Settings Layout */}
@@ -1018,7 +1123,7 @@ export function ProfileModal({
           {/* Right Content Canvas */}
           <div className="flex-1 flex flex-col overflow-hidden bg-slate-900">
             <div className="flex-1 overflow-y-auto p-4 sm:p-7">
-              <div className="max-w-2xl mx-auto">
+              <div className="max-w-3xl mx-auto">
                 {successMessage && (
                   <div className="mb-5 px-4 py-3 bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs rounded-xl flex items-center gap-2.5">
                     <Check className="w-4 h-4 shrink-0 text-emerald-400" />
@@ -1036,42 +1141,52 @@ export function ProfileModal({
                 {/* TAB 1: Profile Info */}
                 {activeTab === 'profile' && (
                   <form id="profile-form" onSubmit={handleSaveProfile} className="space-y-6">
-                    {/* Profile Identity Summary */}
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-800">
+                    {/* Live Friend-View Identity Card Preview */}
+                    <div className="p-4 sm:p-5 bg-slate-950/50 border border-slate-800 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                       <div className="flex items-center gap-4 min-w-0">
                         {renderAvatar(
                           'w-16 h-16',
                           'border-2 border-emerald-500/70'
                         )}
-                        <div className="min-w-0">
-                          <h4 className="text-base font-bold text-white tracking-tight truncate">
-                            {displayName || t('noName')}
-                          </h4>
-                          <div className="flex items-center gap-2 flex-wrap text-xs text-slate-400 mt-0.5">
-                            {user?.username && (
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h4 className="text-base font-bold text-white tracking-tight truncate">
+                              {displayName || t('noName')}
+                            </h4>
+                            {hasProfileChanges && (
+                              <span className="text-[11px] font-medium text-amber-400">
+                                · {bn ? 'প্রিভিউ' : 'Preview'}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-300 truncate max-w-md">
+                            {about.trim() || defaultAbout}
+                          </p>
+                          <div className="flex items-center gap-2 flex-wrap text-xs text-slate-400 pt-0.5">
+                            {cleanUsernameInput && (
                               <>
-                                <span className="font-mono text-emerald-400">
-                                  @{user.username}
-                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    navigator.clipboard?.writeText(`@${cleanUsernameInput}`);
+                                    setCopiedUsername(true);
+                                    setTimeout(() => setCopiedUsername(false), 1800);
+                                  }}
+                                  className="font-mono text-emerald-400 hover:text-emerald-300 inline-flex items-center gap-1 cursor-pointer"
+                                  title={bn ? 'ইউজারনেম কপি করুন' : 'Copy @username'}
+                                >
+                                  <span>@{cleanUsernameInput}</span>
+                                  {copiedUsername ? (
+                                    <Check className="w-3 h-3" />
+                                  ) : (
+                                    <Copy className="w-3 h-3 opacity-70" />
+                                  )}
+                                </button>
                                 <span aria-hidden="true">·</span>
                               </>
                             )}
                             <span className="truncate">{user?.email}</span>
                           </div>
-                          {isUserSuperAdmin && onOpenAdmin && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onClose();
-                                onOpenAdmin();
-                              }}
-                              className="sm:hidden mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400 cursor-pointer"
-                            >
-                              <Shield className="w-3.5 h-3.5" />
-                              <span>{t('superAdminBadge')}</span>
-                              <ExternalLink className="w-3 h-3" />
-                            </button>
-                          )}
                         </div>
                       </div>
 
@@ -1082,7 +1197,7 @@ export function ProfileModal({
                             onClose();
                             onOpenShareQR();
                           }}
-                          className="self-start sm:self-center px-3.5 py-2 rounded-xl bg-slate-950/60 hover:bg-slate-800 border border-slate-800 text-xs font-medium text-slate-200 inline-flex items-center gap-2 transition cursor-pointer whitespace-nowrap shrink-0"
+                          className="self-start sm:self-center px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-medium text-slate-200 inline-flex items-center gap-2 transition cursor-pointer whitespace-nowrap shrink-0"
                         >
                           <QrCode className="w-3.5 h-3.5 text-emerald-400" />
                           <span>{bn ? 'আমার QR কোড' : 'My QR Code'}</span>
@@ -1090,13 +1205,16 @@ export function ProfileModal({
                       )}
                     </div>
 
-                    {/* Avatar Selection Strip */}
+                    {/* Avatar Selection Studio */}
                     {features.allowAvatarUpload && (
-                    <div className="space-y-2.5">
+                    <div className="space-y-3">
                       <div className="flex items-center justify-between gap-2 px-0.5">
-                        <label className="text-xs font-semibold text-slate-400">
-                          {t('chooseAvatar')}
-                        </label>
+                        <div className="flex items-center gap-1.5">
+                          <label className="text-xs font-semibold text-slate-400">
+                            {t('chooseAvatar')}
+                          </label>
+                          {renderProfileInfoBtn('avatarHelp', 'অ্যাভাটার পরিবর্তনের নিয়ম জানুন')}
+                        </div>
                         {firebaseUser?.photoURL &&
                           photoURL !== firebaseUser.photoURL && (
                             <button
@@ -1108,8 +1226,13 @@ export function ProfileModal({
                             </button>
                           )}
                       </div>
+                      {renderProfileInfoBox(
+                        'avatarHelp',
+                        'গ্যালারি থেকে নিজের যেকোনো ছবি আপলোড করুন, অথবা আপনার নামের প্রথম অক্ষর দিয়ে রঙিন আইকন ও প্রিসেট ইমোজি থেকে বেছে নিন। পরিবর্তন শেষে নিচে "প্রোফাইল সেভ করুন" বাটনে ক্লিক করতে ভুলবেন না।',
+                        'Upload a photo from your gallery, generate a colored initial letter avatar, or choose a preset emoji, then click Save below.'
+                      )}
 
-                      <div className="p-4 bg-slate-950/40 border border-slate-800/80 rounded-2xl space-y-4">
+                      <div className="p-4 sm:p-5 bg-slate-950/40 border border-slate-800/80 rounded-2xl space-y-4">
                         {/* Gallery Upload + Initial Letter Color Picker Row */}
                         <div className="flex flex-wrap items-center gap-2.5">
                           <input
@@ -1166,7 +1289,7 @@ export function ProfileModal({
                         </div>
 
                         {/* Emoji Avatar Presets */}
-                        <div className="space-y-2 pt-2 border-t border-slate-800/60">
+                        <div className="space-y-2 pt-3 border-t border-slate-800/60">
                           <div className="text-[11px] font-medium text-slate-400">
                             {bn ? 'প্রিসেট ইমোজি অ্যাভাটার' : 'Preset Emoji Avatars'}
                           </div>
@@ -1208,9 +1331,17 @@ export function ProfileModal({
 
                     {/* Section 1: Public Profile Fields */}
                     <div className="space-y-2.5">
-                      <div className="text-xs font-semibold text-slate-400 px-0.5">
-                        {bn ? 'প্রাথমিক পরিচয়' : 'Public Identity'}
+                      <div className="flex items-center gap-1.5 px-0.5">
+                        <span className="text-xs font-semibold text-slate-400">
+                          {bn ? 'প্রাথমিক পরিচয়' : 'Public Identity'}
+                        </span>
+                        {renderProfileInfoBtn('identityFields', 'প্রোফাইল তথ্যের কাজ জানুন')}
                       </div>
+                      {renderProfileInfoBox(
+                        'identityFields',
+                        'আপনার প্রদর্শিত নাম ও বায়ো চ্যাটে আপনার পরিচিত বন্ধুরা দেখতে পাবেন। আর ইউজারনেম দিয়ে নতুন কেউ আপনার ইমেইল বা ফোন নম্বর না জেনেই আপনাকে খুঁজে মেসেজ করতে পারবেন।',
+                        'Your display name and bio are visible to friends. Your @username lets others find you without sharing your email or phone.'
+                      )}
 
                       <div className="p-4 sm:p-5 bg-slate-950/40 border border-slate-800/80 rounded-2xl grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div className="space-y-1.5">
@@ -1250,7 +1381,7 @@ export function ProfileModal({
                         )}
 
                         {features.allowUsernameChange && (
-                        <div className="space-y-1.5 sm:col-span-2 pt-2 border-t border-slate-800/60">
+                        <div className="space-y-1.5 sm:col-span-2 pt-3 border-t border-slate-800/60">
                           <label className="block text-[13px] font-medium text-slate-300">
                             {t('uniqueUsernameLabel')}
                           </label>
@@ -1433,177 +1564,189 @@ export function ProfileModal({
                   />
                 )}
 
-                {/* TAB 4: Appearance & Notifications */}
+                {/* TAB 4: Organized Appearance, Personal Wallpaper & Preferences */}
                 {activeTab === 'appearance' && (
-                  <div className="space-y-6">
-                    <div className="pb-4 border-b border-slate-800">
-                      <h4 className="text-base font-bold text-white tracking-tight">
-                        {bn ? 'থিম, ভাষা ও নোটিফিকেশন' : 'Preferences & Alerts'}
-                      </h4>
-                      <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-                        {bn
-                          ? 'অ্যাপের থিম, ইন্টারফেস ভাষা, নোটিফিকেশন ও আপডেট নিয়ন্ত্রণ করুন।'
-                          : 'Customize theme mode, interface language, notifications, and app updates.'}
-                      </p>
+                  <div className="space-y-5">
+                    {/* Header + Segmented Section Navigation */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-800">
+                      <div>
+                        <h4 className="text-base font-bold text-white tracking-tight">
+                          {bn ? 'থিম, ওয়ালপেপার ও পছন্দসমূহ' : 'Themes, Wallpaper & Preferences'}
+                        </h4>
+                        <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
+                          {bn
+                            ? 'চ্যাটের থিম, ব্যক্তিগত ওয়ালপেপার এবং ভাষা ও নোটিফিকেশন সাজিয়ে নিন।'
+                            : 'Personalize chat themes, custom wallpaper, language, and alerts.'}
+                        </p>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-1 p-1 bg-slate-950 border border-slate-800 rounded-xl shrink-0">
+                        {(
+                          [
+                            { id: 'themes' as const, label: bn ? '১. থিম' : '1. Themes', icon: Palette },
+                            { id: 'wallpaper' as const, label: bn ? '২. ওয়ালপেপার' : '2. Wallpaper', icon: ImagePlus },
+                            { id: 'prefs' as const, label: bn ? '৩. ভাষা ও অ্যালার্ট' : '3. Language', icon: SlidersHorizontal },
+                          ] as const
+                        ).map((sec) => {
+                          const Icon = sec.icon;
+                          const active = appearanceSection === sec.id;
+                          return (
+                            <button
+                              key={sec.id}
+                              type="button"
+                              onClick={() => setAppearanceSection(sec.id)}
+                              className={`px-2.5 py-2 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition whitespace-nowrap ${
+                                active
+                                  ? 'bg-emerald-600 text-white'
+                                  : 'text-slate-400 hover:text-white'
+                              }`}
+                            >
+                              <Icon className="w-3.5 h-3.5 shrink-0" />
+                              <span>{sec.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
 
-                    {/* Visual Theme Selector Cards */}
-                    {features.allowThemeSwitching ? (
-                      <div className="space-y-3">
-                        <div className="text-xs font-semibold text-slate-400 px-0.5">
-                          {bn ? 'রঙ ও থিম নির্বাচন' : 'Theme Mode'}
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                          {[
-                            {
-                              id: 'deep-slate' as ThemeMode,
-                              nameKey: 'themeDeepSlateName',
-                              descKey: 'themeDeepSlateDesc',
-                              icon: Moon,
-                              canvasClass: 'bg-[#0b1120] border-[#1e293b]',
-                              sidebarClass: 'bg-[#020617] border-[#1e293b]',
-                              bubbleInClass: 'bg-[#1e293b]',
-                              bubbleOutClass: 'bg-[#059669]',
-                            },
-                            {
-                              id: 'minimal-light' as ThemeMode,
-                              nameKey: 'themeMinimalLightName',
-                              descKey: 'themeMinimalLightDesc',
-                              icon: Sun,
-                              canvasClass: 'bg-[#f8fafc] border-[#e2e8f0]',
-                              sidebarClass: 'bg-[#ffffff] border-[#e2e8f0]',
-                              bubbleInClass: 'bg-[#e2e8f0]',
-                              bubbleOutClass: 'bg-[#059669]',
-                            },
-                            {
-                              id: 'telegram-blue' as ThemeMode,
-                              nameKey: 'themeTelegramBlueName',
-                              descKey: 'themeTelegramBlueDesc',
-                              icon: Compass,
-                              canvasClass: 'bg-[#0e1621] border-[#2b394a]',
-                              sidebarClass: 'bg-[#17212b] border-[#2b394a]',
-                              bubbleInClass: 'bg-[#182533]',
-                              bubbleOutClass: 'bg-[#2b5278]',
-                            },
-                          ].map((item) => {
-                            const Icon = item.icon;
-                            const isSelected = theme === item.id && !user?.customThemeId;
-                            return (
-                              <button
-                                key={item.id}
-                                type="button"
-                                onClick={async () => {
-                                  setTheme(item.id);
-                                  if (user?.userId && user.customThemeId) {
-                                    await updateDoc(doc(db, 'users', user.userId), {
-                                      customThemeId: '',
-                                    }).catch(() => {});
-                                  }
-                                }}
-                                className={`p-3 rounded-2xl text-left transition cursor-pointer flex flex-col gap-3 border ${
-                                  isSelected
-                                    ? 'bg-emerald-500/10 border-emerald-500 ring-2 ring-emerald-500/15'
-                                    : 'bg-slate-950/60 border-slate-800 hover:bg-slate-800/40'
-                                }`}
-                              >
-                                <div
-                                  className={`w-full h-20 rounded-xl border overflow-hidden flex ${item.canvasClass}`}
+                    {/* SECTION 4A: BUILT-IN & CUSTOM DESIGNER THEMES */}
+                    {appearanceSection === 'themes' && (
+                      features.allowThemeSwitching ? (
+                        <div className="space-y-6">
+                          <div className="space-y-3">
+                            <div className="flex items-center justify-between gap-2 px-0.5">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-xs font-semibold text-slate-300">
+                                  {bn ? 'মূল চ্যাট থিম' : 'Built-in App Themes'}
+                                </span>
+                                {renderProfileInfoBtn('builtInThemes', 'থিম সম্পর্কে জানুন')}
+                              </div>
+                              {user?.customThemeId && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    setTheme('deep-slate');
+                                    if (user?.userId) {
+                                      await updateDoc(doc(db, 'users', user.userId), {
+                                        customThemeId: '',
+                                        themePreference: 'deep-slate',
+                                      });
+                                      flashSuccess(bn ? 'ডিফল্ট থিমে ফিরে এসেছে।' : 'Switched back to built-in theme.');
+                                    }
+                                  }}
+                                  className="text-[11px] font-semibold text-emerald-400 hover:underline cursor-pointer"
                                 >
-                                  <div
-                                    className={`w-8 h-full border-r p-1.5 flex flex-col gap-1.5 ${item.sidebarClass}`}
-                                  >
-                                    <span className="w-4 h-4 rounded-full bg-[#10b981]/30 block" />
-                                    <span className="w-full h-1 rounded-full bg-current opacity-15 block" />
-                                    <span className="w-3/4 h-1 rounded-full bg-current opacity-10 block" />
-                                  </div>
-                                  <div className="flex-1 p-2 flex flex-col justify-between">
-                                    <div className="flex flex-col gap-1.5">
-                                      <span
-                                        className={`w-3/4 h-3 rounded-lg block ${item.bubbleInClass}`}
-                                      />
-                                      <span
-                                        className={`w-2/3 h-3 rounded-lg self-end block ${item.bubbleOutClass}`}
-                                      />
-                                    </div>
-                                    <span
-                                      className={`w-full h-2.5 rounded-md block opacity-75 ${item.sidebarClass}`}
-                                    />
-                                  </div>
-                                </div>
-
-                                <div className="flex items-start justify-between gap-2">
-                                  <div className="min-w-0">
-                                    <div className="flex items-center gap-1.5">
-                                      <Icon className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                                      <span className="text-xs font-bold text-white truncate">
-                                        {t(item.nameKey as Parameters<typeof t>[0])}
-                                      </span>
-                                    </div>
-                                    <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
-                                      {t(item.descKey as Parameters<typeof t>[0])}
-                                    </p>
-                                  </div>
-                                  {isSelected && (
-                                    <span className="w-5 h-5 rounded-full bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
-                                      <Check className="w-3.5 h-3.5" />
-                                    </span>
-                                  )}
-                                </div>
-                              </button>
-                            );
-                          })}
-                        </div>
-
-                        {activeCustomThemes.length > 0 && (
-                          <div className="space-y-2 pt-2">
-                            <div className="text-xs font-semibold text-emerald-400 flex items-center gap-1.5 px-0.5">
-                              <Sparkles className="w-3.5 h-3.5" />
-                              <span>{bn ? 'কাস্টম ডিজাইন থিম' : 'Custom Admin Themes'}</span>
+                                  {bn ? 'ডিফল্ট থিমে ফিরুন' : 'Reset to Default'}
+                                </button>
+                              )}
                             </div>
+                            {renderProfileInfoBox(
+                              'builtInThemes',
+                              'দিনের আলোয় পরিষ্কার সাদা লুক চাইলে "Minimal Light", আর রাতে চোখের আরামের জন্য "Deep Slate" বা "Telegram Blue" বেছে নিতে পারেন।',
+                              'Pick Minimal Light for bright daytime clarity, or Deep Slate / Telegram Blue for dark environments.'
+                            )}
+
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                              {activeCustomThemes.map((ct) => {
-                                const isSelected = user?.customThemeId === ct.id;
+                              {[
+                                {
+                                  id: 'deep-slate' as ThemeMode,
+                                  nameKey: 'themeDeepSlateName',
+                                  descKey: 'themeDeepSlateDesc',
+                                  icon: Moon,
+                                  canvasClass: 'bg-[#0b1120] border-[#1e293b]',
+                                  sidebarClass: 'bg-[#020617] border-[#1e293b]',
+                                  bubbleInClass: 'bg-[#1e293b]',
+                                  bubbleOutClass: 'bg-[#059669]',
+                                },
+                                {
+                                  id: 'minimal-light' as ThemeMode,
+                                  nameKey: 'themeMinimalLightName',
+                                  descKey: 'themeMinimalLightDesc',
+                                  icon: Sun,
+                                  canvasClass: 'bg-[#f8fafc] border-[#e2e8f0]',
+                                  sidebarClass: 'bg-[#ffffff] border-[#e2e8f0]',
+                                  bubbleInClass: 'bg-[#e2e8f0]',
+                                  bubbleOutClass: 'bg-[#059669]',
+                                },
+                                {
+                                  id: 'telegram-blue' as ThemeMode,
+                                  nameKey: 'themeTelegramBlueName',
+                                  descKey: 'themeTelegramBlueDesc',
+                                  icon: Compass,
+                                  canvasClass: 'bg-[#0e1621] border-[#2b394a]',
+                                  sidebarClass: 'bg-[#17212b] border-[#2b394a]',
+                                  bubbleInClass: 'bg-[#182533]',
+                                  bubbleOutClass: 'bg-[#2b5278]',
+                                },
+                              ].map((item) => {
+                                const Icon = item.icon;
+                                const isSelected = theme === item.id && !user?.customThemeId;
                                 return (
                                   <button
-                                    key={ct.id}
+                                    key={item.id}
                                     type="button"
                                     onClick={async () => {
-                                      setTheme('deep-slate');
-                                      if (user?.userId) {
-                                        await updateDoc(doc(db, 'users', user.userId), {
-                                          customThemeId: ct.id,
-                                        }).catch(() => {});
+                                      setTheme(item.id);
+                                      if (user?.userId && user.customThemeId) {
+                                        try {
+                                          await updateDoc(doc(db, 'users', user.userId), {
+                                            customThemeId: '',
+                                            themePreference: item.id,
+                                          });
+                                        } catch (err) {
+                                          setErrorMessage(
+                                            err instanceof Error ? err.message : 'Failed to save theme.'
+                                          );
+                                        }
                                       }
                                     }}
-                                    className={`p-3 rounded-2xl text-left transition cursor-pointer flex flex-col gap-2.5 border ${
+                                    className={`p-3 rounded-2xl text-left transition cursor-pointer flex flex-col gap-3 border ${
                                       isSelected
                                         ? 'bg-emerald-500/10 border-emerald-500 ring-2 ring-emerald-500/15'
                                         : 'bg-slate-950/60 border-slate-800 hover:bg-slate-800/40'
                                     }`}
                                   >
                                     <div
-                                      className="w-full h-16 rounded-xl border p-2 flex flex-col justify-between"
-                                      style={{ backgroundColor: ct.canvasBg, borderColor: ct.borderColor }}
+                                      className={`w-full h-20 rounded-xl border overflow-hidden flex ${item.canvasClass}`}
                                     >
-                                      <span
-                                        className="w-2/3 h-2.5 rounded-lg block"
-                                        style={{ backgroundColor: ct.incomingBubbleBg }}
-                                      />
-                                      <span
-                                        className="w-2/3 h-2.5 rounded-lg self-end block"
-                                        style={{ backgroundColor: ct.outgoingBubbleBg }}
-                                      />
+                                      <div
+                                        className={`w-8 h-full border-r p-1.5 flex flex-col gap-1.5 ${item.sidebarClass}`}
+                                      >
+                                        <span className="w-4 h-4 rounded-full bg-[#10b981]/30 block" />
+                                        <span className="w-full h-1 rounded-full bg-current opacity-15 block" />
+                                        <span className="w-3/4 h-1 rounded-full bg-current opacity-10 block" />
+                                      </div>
+                                      <div className="flex-1 p-2 flex flex-col justify-between">
+                                        <div className="flex flex-col gap-1.5">
+                                          <span
+                                            className={`w-3/4 h-3 rounded-lg block ${item.bubbleInClass}`}
+                                          />
+                                          <span
+                                            className={`w-2/3 h-3 rounded-lg self-end block ${item.bubbleOutClass}`}
+                                          />
+                                        </div>
+                                        <span
+                                          className={`w-full h-2.5 rounded-md block opacity-75 ${item.sidebarClass}`}
+                                        />
+                                      </div>
                                     </div>
-                                    <div className="flex items-center justify-between gap-2">
+
+                                    <div className="flex items-start justify-between gap-2">
                                       <div className="min-w-0">
-                                        <div className="text-xs font-bold text-white truncate">{ct.name}</div>
-                                        <p className="text-[10px] text-slate-400 truncate">
-                                          {ct.description || (bn ? 'কাস্টম থিম' : 'Custom Theme')}
+                                        <div className="flex items-center gap-1.5">
+                                          <Icon className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                          <span className="text-xs font-bold text-white truncate">
+                                            {t(item.nameKey as Parameters<typeof t>[0])}
+                                          </span>
+                                        </div>
+                                        <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
+                                          {t(item.descKey as Parameters<typeof t>[0])}
                                         </p>
                                       </div>
                                       {isSelected && (
-                                        <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                                        <span className="w-5 h-5 rounded-full bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
+                                          <Check className="w-3.5 h-3.5" />
+                                        </span>
                                       )}
                                     </div>
                                   </button>
@@ -1611,200 +1754,782 @@ export function ProfileModal({
                               })}
                             </div>
                           </div>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="p-3.5 bg-slate-950/60 border border-slate-800 rounded-2xl text-xs text-slate-400">
-                        {bn
-                          ? 'অ্যাডমিন বর্তমানে থিম পরিবর্তন সীমিত রেখেছেন।'
-                          : 'Theme switching is currently managed by the administrator.'}
-                      </div>
-                    )}
 
-                    {/* Message & Call Notifications */}
-                    {isAppNotificationSupported() && (
-                      <div className="space-y-2.5">
-                        <div className="text-xs font-semibold text-slate-400 px-0.5">
-                          {bn ? 'নোটিফিকেশন ও অ্যালার্ট' : 'Notifications & Alerts'}
-                        </div>
-
-                        <div className="p-4 sm:p-5 bg-slate-950/60 border border-slate-800 rounded-2xl space-y-3">
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="flex items-start gap-3.5">
-                              <div className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center text-emerald-400 shrink-0">
-                                <Bell className="w-4 h-4" />
-                              </div>
-                              <div>
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <span className="text-xs font-semibold text-white">
-                                    {bn
-                                      ? 'মেসেজ ও কল নোটিফিকেশন'
-                                      : 'Message & Call Notifications'}
-                                  </span>
-                                  <span
-                                    className={`text-[11px] font-semibold ${
-                                      notifPermission === 'granted'
-                                        ? 'text-emerald-400'
-                                        : notifPermission === 'denied'
-                                        ? 'text-rose-400'
-                                        : 'text-amber-400'
-                                    }`}
-                                  >
-                                    ·{' '}
-                                    {notifPermission === 'granted'
-                                      ? bn
-                                        ? 'চালু'
-                                        : 'Active'
-                                      : notifPermission === 'denied'
-                                      ? bn
-                                        ? 'ব্লক করা'
-                                        : 'Blocked'
-                                      : bn
-                                      ? 'বন্ধ'
-                                      : 'Off'}
-                                  </span>
+                          {activeCustomThemes.length > 0 && (
+                            <div className="space-y-2.5 pt-4 border-t border-slate-800/80">
+                              <div className="flex items-center justify-between gap-2 px-0.5">
+                                <div className="text-xs font-semibold text-emerald-400 flex items-center gap-1.5">
+                                  <Sparkles className="w-3.5 h-3.5" />
+                                  <span>{bn ? 'কাস্টম ডিজাইনার থিম' : 'Custom Designer Themes'}</span>
                                 </div>
-                                <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
-                                  {bn
-                                    ? 'অ্যাপ মিনিমাইজ অবস্থায় নতুন মেসেজ ও ইনকামিং কলের রিং-অ্যালার্ট পেতে এটি চালু রাখুন।'
-                                    : 'Keep alerts enabled for new messages and incoming calls while minimized.'}
-                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() => setAppearanceSection('wallpaper')}
+                                  className="text-[11px] font-medium text-sky-400 hover:underline cursor-pointer"
+                                >
+                                  {bn ? 'নিজস্ব ওয়ালপেপার সেট করুন →' : 'Personal Wallpaper →'}
+                                </button>
                               </div>
-                            </div>
-                          </div>
-
-                          {notifPermission !== 'granted' && (
-                            <div className="flex items-center justify-between gap-3 pt-3 border-t border-slate-800">
-                              <span className="text-[11px] text-slate-400">
-                                {notifPermission === 'denied'
-                                  ? bn
-                                    ? 'ফোন/ব্রাউজার সেটিংস থেকে নোটিফিকেশন Allow করে দিন।'
-                                    : 'Allow notifications in device or browser site settings.'
-                                  : bn
-                                  ? '১ ক্লিকেই অনুমতি সক্রিয় করুন।'
-                                  : 'Click to grant notification permission.'}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  const next = await requestAppNotificationPermission();
-                                  setNotifPermission(next);
-                                }}
-                                className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-[11px] font-semibold cursor-pointer transition shrink-0 whitespace-nowrap"
-                              >
-                                {bn ? 'চালু করুন' : 'Enable'}
-                              </button>
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                {activeCustomThemes.map((ct) => {
+                                  const isSelected = user?.customThemeId === ct.id;
+                                  const cardWallpaperStyle = ct.canvasWallpaperUrl
+                                    ? buildWallpaperReactStyle(
+                                        ct.canvasWallpaperUrl,
+                                        typeof ct.wallpaperOpacity === 'number'
+                                          ? ct.wallpaperOpacity
+                                          : 0,
+                                        ct.wallpaperFit || 'cover',
+                                        {
+                                          overlayColor: ct.wallpaperOverlayColor,
+                                          position: ct.wallpaperPosition,
+                                          tileSize: ct.wallpaperTileSize,
+                                          blurPx: ct.wallpaperBlur,
+                                        }
+                                      )
+                                    : {};
+                                  return (
+                                    <button
+                                      key={ct.id}
+                                      type="button"
+                                      onClick={async () => {
+                                        setTheme(
+                                          ct.baseMode === 'light' ? 'minimal-light' : 'deep-slate'
+                                        );
+                                        if (user?.userId) {
+                                          try {
+                                            await updateDoc(doc(db, 'users', user.userId), {
+                                              customThemeId: ct.id,
+                                            });
+                                            flashSuccess(
+                                              bn
+                                                ? `"${ct.name}" থিম সক্রিয় হয়েছে!`
+                                                : `Applied "${ct.name}" theme!`
+                                            );
+                                          } catch (err) {
+                                            setErrorMessage(
+                                              err instanceof Error
+                                                ? err.message
+                                                : 'Failed to apply custom theme.'
+                                            );
+                                          }
+                                        }
+                                      }}
+                                      className={`p-3 rounded-2xl text-left transition cursor-pointer flex flex-col gap-2.5 border ${
+                                        isSelected
+                                          ? 'bg-emerald-500/10 border-emerald-500 ring-2 ring-emerald-500/15'
+                                          : 'bg-slate-950/60 border-slate-800 hover:bg-slate-800/40'
+                                      }`}
+                                    >
+                                      <div
+                                        className="relative w-full h-16 rounded-xl border overflow-hidden"
+                                        style={{
+                                          backgroundColor: ct.canvasBg,
+                                          borderColor: ct.borderColor,
+                                        }}
+                                      >
+                                        {ct.canvasWallpaperUrl && (
+                                          <div
+                                            aria-hidden="true"
+                                            className="absolute inset-0 pointer-events-none"
+                                            style={cardWallpaperStyle}
+                                          />
+                                        )}
+                                        <div className="relative z-[1] h-full p-2 flex flex-col justify-between">
+                                          <span
+                                            className="w-2/3 h-2.5 rounded-lg block"
+                                            style={{ backgroundColor: ct.incomingBubbleBg }}
+                                          />
+                                          <span
+                                            className="w-2/3 h-2.5 rounded-lg self-end block"
+                                            style={{ backgroundColor: ct.outgoingBubbleBg }}
+                                          />
+                                        </div>
+                                      </div>
+                                      <div className="flex items-center justify-between gap-2">
+                                        <div className="min-w-0">
+                                          <div className="text-xs font-bold text-white truncate">
+                                            {ct.name}
+                                          </div>
+                                          <p className="text-[10px] text-slate-400 truncate">
+                                            {ct.baseMode === 'light'
+                                              ? bn ? 'লাইট' : 'Light'
+                                              : bn ? 'ডার্ক' : 'Dark'}
+                                            {' · '}
+                                            {ct.description || (bn ? 'কাস্টম থিম' : 'Custom Theme')}
+                                          </p>
+                                        </div>
+                                        {isSelected && (
+                                          <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                                        )}
+                                      </div>
+                                    </button>
+                                  );
+                                })}
+                              </div>
                             </div>
                           )}
                         </div>
-                      </div>
+                      ) : (
+                        <div className="p-4 bg-slate-950/60 border border-slate-800 rounded-2xl text-xs text-slate-400">
+                          {bn
+                            ? 'অ্যাডমিন বর্তমানে থিম পরিবর্তন সীমিত রেখেছেন।'
+                            : 'Theme switching is currently managed by the administrator.'}
+                        </div>
+                      )
                     )}
 
-                    {/* Language Selector inside Preferences */}
-                    {features.allowLanguageSwitching && (
-                    <div className="space-y-2.5">
-                      <div className="text-xs font-semibold text-slate-400 px-0.5">
-                        {bn ? 'ইন্টারফেসের ভাষা' : 'Interface Language'}
-                      </div>
-
-                      <div className="bg-slate-950/40 border border-slate-800/80 rounded-2xl divide-y divide-slate-800/70 overflow-hidden">
-                        {[
-                          {
-                            id: 'en' as const,
-                            glyph: 'Aa',
-                            nameKey: 'langEnglishName',
-                            descKey: 'langEnglishDesc',
-                          },
-                          {
-                            id: 'bn' as const,
-                            glyph: 'অআ',
-                            nameKey: 'langBengaliName',
-                            descKey: 'langBengaliDesc',
-                          },
-                        ].map((item) => {
-                          const isSelected = language === item.id;
-                          return (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onClick={() => setLanguage(item.id)}
-                              className={`w-full p-4 sm:px-5 text-left transition cursor-pointer flex items-center justify-between gap-3 ${
-                                isSelected ? 'bg-emerald-500/10' : 'hover:bg-slate-800/40'
-                              }`}
-                            >
-                              <div className="flex items-center gap-3.5 min-w-0">
-                                <span className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center text-xs font-bold text-emerald-400 shrink-0">
-                                  {item.glyph}
+                    {/* SECTION 4B: PERSONAL WALLPAPER STUDIO WITH PINNED LIVE PREVIEW */}
+                    {appearanceSection === 'wallpaper' && (
+                      features.allowThemeSwitching ? (
+                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                          {/* STICKY LIVE CHAT PREVIEW (Pinned Top on Mobile, Right on Desktop) */}
+                          <div className="order-first lg:order-last lg:col-span-5 sticky top-0 z-20 bg-slate-900 pb-2 lg:pb-0">
+                            <div className="bg-slate-950/90 border border-slate-800 rounded-2xl p-3 space-y-2 shadow-lg">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-bold text-white">
+                                  {bn ? 'লাইভ ওয়ালপেপার প্রিভিউ' : 'Live Wallpaper Preview'}
                                 </span>
-                                <div className="min-w-0">
-                                  <div className="text-[13px] font-semibold text-white">
-                                    {t(item.nameKey as Parameters<typeof t>[0])}
+                                <button
+                                  type="button"
+                                  onClick={() => setPersonalPreviewExpanded((v) => !v)}
+                                  className="lg:hidden px-2 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[10px] text-slate-300 flex items-center gap-1 cursor-pointer"
+                                >
+                                  {personalPreviewExpanded ? (
+                                    <>
+                                      <Minimize2 className="w-3 h-3" />
+                                      <span>{bn ? 'ছোট' : 'Compact'}</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Maximize2 className="w-3 h-3" />
+                                      <span>{bn ? 'বড়' : 'Expand'}</span>
+                                    </>
+                                  )}
+                                </button>
+                              </div>
+
+                              <div
+                                className={`relative rounded-xl border border-slate-800 overflow-hidden flex flex-col transition-all duration-200 ${
+                                  personalPreviewExpanded ? 'h-[280px]' : 'h-[175px]'
+                                } lg:h-[310px]`}
+                                style={{
+                                  backgroundColor:
+                                    activeCustomTheme?.canvasBg ||
+                                    (theme === 'minimal-light'
+                                      ? '#f8fafc'
+                                      : theme === 'telegram-blue'
+                                      ? '#0e1621'
+                                      : '#0b1120'),
+                                }}
+                              >
+                                {personalWallpaperDraft.trim() && (
+                                  <div
+                                    aria-hidden="true"
+                                    className="absolute inset-0 pointer-events-none"
+                                    style={buildWallpaperReactStyle(
+                                      personalWallpaperDraft.trim(),
+                                      personalWallpaperDim,
+                                      personalWallpaperFit,
+                                      {
+                                        overlayColor: personalWallpaperOverlayColor,
+                                        blurPx: personalWallpaperBlur,
+                                      }
+                                    )}
+                                  />
+                                )}
+
+                                {/* Mock Header */}
+                                <div
+                                  className="relative z-[1] px-3 py-2 border-b flex items-center justify-between text-[11px] font-semibold backdrop-blur-xs"
+                                  style={{
+                                    backgroundColor:
+                                      activeCustomTheme?.panelBg ||
+                                      (theme === 'minimal-light'
+                                        ? 'rgba(255,255,255,0.88)'
+                                        : 'rgba(15,23,42,0.88)'),
+                                    borderColor:
+                                      activeCustomTheme?.borderColor ||
+                                      (theme === 'minimal-light' ? '#e2e8f0' : '#1e293b'),
+                                    color:
+                                      activeCustomTheme?.textPrimary ||
+                                      (theme === 'minimal-light' ? '#0f172a' : '#f8fafc'),
+                                  }}
+                                >
+                                  <span className="truncate">{displayName || 'Anomah Chat'}</span>
+                                  <span className="text-[10px] text-emerald-500">
+                                    {bn ? 'অনলাইন' : 'Online'}
+                                  </span>
+                                </div>
+
+                                {/* Mock Chat Bubbles */}
+                                <div className="relative z-[1] flex-1 p-3 flex flex-col justify-end gap-2">
+                                  <div
+                                    className="self-start max-w-[80%] px-2.5 py-1.5 rounded-xl rounded-tl-sm text-[11px] shadow-xs"
+                                    style={{
+                                      backgroundColor:
+                                        activeCustomTheme?.incomingBubbleBg ||
+                                        (theme === 'minimal-light' ? '#ffffff' : '#1e293b'),
+                                      color:
+                                        activeCustomTheme?.incomingTextColor ||
+                                        (theme === 'minimal-light' ? '#0f172a' : '#f1f5f9'),
+                                    }}
+                                  >
+                                    {bn ? 'ব্যাকগ্রাউন্ডের সাথে লেখা স্পষ্ট দেখা যাচ্ছে?' : 'Are bubbles easy to read?'}
                                   </div>
-                                  <div className="text-[11px] text-slate-400 mt-0.5">
-                                    {t(item.descKey as Parameters<typeof t>[0])}
+                                  <div
+                                    className="self-end max-w-[80%] px-2.5 py-1.5 rounded-xl rounded-tr-sm text-[11px] shadow-xs"
+                                    style={{
+                                      backgroundColor:
+                                        activeCustomTheme?.outgoingBubbleBg ||
+                                        (theme === 'telegram-blue' ? '#2b5278' : '#059669'),
+                                      color: activeCustomTheme?.outgoingTextColor || '#ffffff',
+                                    }}
+                                  >
+                                    {bn ? 'হ্যাঁ, একদম স্পষ্ট ও সুন্দর!' : 'Yes, super crisp and clean!'}
                                   </div>
                                 </div>
                               </div>
-                              {isSelected && (
-                                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-400 shrink-0 whitespace-nowrap">
-                                  <Check className="w-4 h-4" />
-                                  <span>{t('currentLanguageBadge')}</span>
-                                </span>
-                              )}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                    )}
 
-                    {/* App & Updates Section (Consistent across Desktop & Mobile) */}
-                    <div className="space-y-2.5">
-                      <div className="text-xs font-semibold text-slate-400 px-0.5">
-                        {bn ? 'অ্যাপ ও আপডেট' : 'App & Updates'}
-                      </div>
-                      <div className="p-4 bg-slate-950/40 border border-slate-800/80 rounded-2xl space-y-3">
-                        <PWAInstallButton variant="sidebar" />
-                        <div className="flex items-center justify-between text-[13px]">
-                          <span className="text-slate-400">
-                            {bn ? 'অ্যাপ সংস্করণ' : 'App Version'}
-                          </span>
-                          <span className="font-mono tabular-nums text-white text-xs">
-                            v{APP_VERSION.versionName}
-                          </span>
-                        </div>
-                        {isNativeApkApp() && features.enableManualUpdateCheck && (
-                          <div className="space-y-2 pt-2 border-t border-slate-800/60">
-                            <button
-                              type="button"
-                              onClick={handleCheckForUpdates}
-                              disabled={checkingUpdate}
-                              className="w-full py-2 px-3 bg-slate-900 hover:bg-slate-800 text-slate-200 rounded-xl text-xs font-medium border border-slate-800 flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-50"
-                            >
-                              {checkingUpdate ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
-                              ) : (
-                                <RefreshCw className="w-3.5 h-3.5 text-emerald-400" />
+                              {user?.customThemeId && personalWallpaperDraft.trim() && (
+                                <p className="text-[10px] text-sky-300/90 leading-snug">
+                                  {bn
+                                    ? 'দ্রষ্টব্য: আপনার ব্যক্তিগত ওয়ালপেপার বর্তমান থিমের ছবির উপরে দেখাবে।'
+                                    : 'Note: Your personal wallpaper overrides the theme backdrop.'}
+                                </p>
                               )}
-                              <span>
-                                {checkingUpdate
-                                  ? bn
-                                    ? 'যাচাই হচ্ছে...'
-                                    : 'Checking...'
-                                  : bn
-                                  ? 'আপডেট চেক করুন'
-                                  : 'Check Updates'}
-                              </span>
-                            </button>
-                            {updateStatusMessage && (
-                              <p className="text-[11px] text-center text-slate-400">
-                                {updateStatusMessage}
+                            </div>
+                          </div>
+
+                          {/* CONTROLS COLUMN */}
+                          <div className="lg:col-span-7 bg-slate-950/40 border border-slate-800/80 rounded-2xl p-4 sm:p-5 space-y-5">
+                            {/* Source: Gallery or Google Drive Link */}
+                            <div className="space-y-2.5">
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-xs font-bold text-white">
+                                    {bn ? 'ছবি আপলোড বা Drive লিংক' : 'Image Upload or HTTPS URL'}
+                                  </span>
+                                  {renderProfileInfoBtn('personalWpSource', 'ওয়ালপেপার আপলোডের নিয়ম জানুন')}
+                                </div>
+                                <input
+                                  ref={personalWallpaperFileRef}
+                                  type="file"
+                                  accept="image/*"
+                                  className="hidden"
+                                  onChange={async (e) => {
+                                    const file = e.target.files?.[0];
+                                    e.target.value = '';
+                                    if (!file) return;
+                                    setPersonalWallpaperBusy(true);
+                                    setPersonalWallpaperMsg(null);
+                                    try {
+                                      const dataUrl = await compressWallpaperForTheme(file);
+                                      setPersonalWallpaperDraft(dataUrl);
+                                      setPersonalWallpaperMsg({
+                                        type: 'ok',
+                                        text: bn
+                                          ? 'ছবি প্রস্তুত! নিচে "ওয়ালপেপার সেভ করুন" বাটনে ক্লিক করুন।'
+                                          : 'Image ready! Click "Save Wallpaper" to apply.',
+                                      });
+                                    } catch (err) {
+                                      setPersonalWallpaperMsg({
+                                        type: 'err',
+                                        text: err instanceof Error ? err.message : 'Upload failed.',
+                                      });
+                                    } finally {
+                                      setPersonalWallpaperBusy(false);
+                                    }
+                                  }}
+                                />
+                                <button
+                                  type="button"
+                                  disabled={personalWallpaperBusy}
+                                  onClick={() => personalWallpaperFileRef.current?.click()}
+                                  className="px-3 py-1.5 bg-emerald-600/15 hover:bg-emerald-600/25 border border-emerald-500/40 text-emerald-300 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                                >
+                                  <Upload className="w-3.5 h-3.5" />
+                                  <span>{bn ? 'গ্যালারি থেকে নিন' : 'Upload File'}</span>
+                                </button>
+                              </div>
+
+                              {renderProfileInfoBox(
+                                'personalWpSource',
+                                'Google Drive লিংক পেস্ট করলে ফাইলটি অবশ্যই "Anyone with the link" শেয়ার করতে হবে। অথবা সরাসরি ফোন/কম্পিউটারের গ্যালারি থেকে ছবি আপলোড করুন।',
+                                'Google Drive files must be shared as "Anyone with the link", or upload an image file directly from your device.'
+                              )}
+
+                              <input
+                                type="url"
+                                value={personalWallpaperDraft}
+                                onChange={(e) => {
+                                  setPersonalWallpaperDraft(e.target.value);
+                                  setPersonalWallpaperMsg(null);
+                                }}
+                                placeholder="https://drive.google.com/file/d/.../view?usp=sharing"
+                                className="w-full px-3 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
+                              />
+                            </div>
+
+                            {/* Fit Style */}
+                            <div className="pt-4 border-t border-slate-800/80 space-y-2">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-[11px] font-semibold text-slate-300">
+                                  {bn ? 'ওয়ালপেপার ফিট স্টাইল' : 'Wallpaper Fit Style'}
+                                </span>
+                                {renderProfileInfoBtn('personalWpFit', 'ফিট স্টাইলের কাজ জানুন')}
+                              </div>
+                              <div className="grid grid-cols-3 gap-1 p-1 bg-slate-900 border border-slate-800 rounded-xl">
+                                {(
+                                  [
+                                    { id: 'cover' as const, label: bn ? 'পূর্ণ স্ক্রিন' : 'Cover' },
+                                    { id: 'contain' as const, label: bn ? 'পুরো ছবি' : 'Contain' },
+                                    { id: 'repeat' as const, label: bn ? 'টাইল প্যাটার্ন' : 'Tile' },
+                                  ] as const
+                                ).map((opt) => (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() => setPersonalWallpaperFit(opt.id)}
+                                    className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold cursor-pointer transition whitespace-nowrap ${
+                                      personalWallpaperFit === opt.id
+                                        ? 'bg-slate-800 text-emerald-400'
+                                        : 'text-slate-400 hover:text-white'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
+                              {renderProfileInfoBox(
+                                'personalWpFit',
+                                '"পূর্ণ স্ক্রিন" পুরো চ্যাট এলাকা ভরে দেখাবে। "পুরো ছবি" ছবি না কেটে দেখাবে। "টাইল প্যাটার্ন" ছোট নকশা বারবার বসাবে।',
+                                'Cover fills the whole canvas, Contain preserves the full frame, Tile repeats smaller patterns.'
+                              )}
+                            </div>
+
+                            {/* Overlay Tint Color + Opacity */}
+                            <div className="pt-4 border-t border-slate-800/80 space-y-2.5">
+                              <div className="flex items-center justify-between text-[11px]">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-semibold text-slate-300">
+                                    {bn ? 'ওভারলে টিন্ট রঙ ও মাত্রা' : 'Overlay Tint & Opacity'}
+                                  </span>
+                                  {renderProfileInfoBtn('personalWpTint', 'ওভারলে টিন্টের কাজ জানুন')}
+                                </div>
+                                <span className="font-mono tabular-nums text-emerald-400 font-bold">
+                                  {personalWallpaperDim === 0
+                                    ? bn ? '০% (আসল ছবি)' : '0% (Clear)'
+                                    : `${personalWallpaperDim}%`}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2.5">
+                                <input
+                                  type="color"
+                                  value={personalWallpaperOverlayColor}
+                                  onChange={(e) =>
+                                    setPersonalWallpaperOverlayColor(e.target.value)
+                                  }
+                                  className="w-7 h-7 rounded border-0 bg-transparent cursor-pointer shrink-0"
+                                />
+                                <input
+                                  type="range"
+                                  min={0}
+                                  max={85}
+                                  value={personalWallpaperDim}
+                                  onChange={(e) =>
+                                    setPersonalWallpaperDim(Number(e.target.value))
+                                  }
+                                  className="flex-1 accent-emerald-500 cursor-pointer"
+                                />
+                              </div>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <button
+                                  type="button"
+                                  onClick={() => setPersonalWallpaperDim(0)}
+                                  className={`px-2.5 py-1 rounded-lg text-[10px] font-semibold border cursor-pointer ${
+                                    personalWallpaperDim === 0
+                                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                                      : 'bg-slate-900 border-slate-800 text-slate-300 hover:text-white'
+                                  }`}
+                                >
+                                  {bn ? '০% আসল ছবি' : '0% Clear'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPersonalWallpaperOverlayColor('#ffffff');
+                                    if (personalWallpaperDim === 0) setPersonalWallpaperDim(20);
+                                  }}
+                                  className={`px-2.5 py-1 rounded-lg text-[10px] font-semibold border cursor-pointer ${
+                                    personalWallpaperOverlayColor.toLowerCase() === '#ffffff' &&
+                                    personalWallpaperDim > 0
+                                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                                      : 'bg-slate-900 border-slate-800 text-slate-300 hover:text-white'
+                                  }`}
+                                >
+                                  {bn ? 'সাদা ফ্রস্ট' : 'White Frost'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPersonalWallpaperOverlayColor('#060a14');
+                                    if (personalWallpaperDim === 0) setPersonalWallpaperDim(25);
+                                  }}
+                                  className={`px-2.5 py-1 rounded-lg text-[10px] font-semibold border cursor-pointer ${
+                                    personalWallpaperOverlayColor.toLowerCase() === '#060a14' &&
+                                    personalWallpaperDim > 0
+                                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                                      : 'bg-slate-900 border-slate-800 text-slate-300 hover:text-white'
+                                  }`}
+                                >
+                                  {bn ? 'ডার্ক শেড' : 'Dark Scrim'}
+                                </button>
+                              </div>
+                              {renderProfileInfoBox(
+                                'personalWpTint',
+                                'ছবির উজ্জ্বলতা ঠিক রাখতে ০% রাখুন। আর মেসেজ পড়তে সুবিধা করতে চাইলে হালকা সাদা বা ডার্ক টিন্ট বাড়াতে পারেন।',
+                                'Keep 0% for the vibrant original photo, or add White Frost / Dark Scrim to boost bubble readability.'
+                              )}
+                            </div>
+
+                            {/* Blur Slider */}
+                            <div className="pt-4 border-t border-slate-800/80 space-y-2">
+                              <div className="flex items-center justify-between text-[11px]">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-semibold text-slate-300">
+                                    {bn ? 'ব্যাকগ্রাউন্ড সফট ব্লার' : 'Soft Background Blur'}
+                                  </span>
+                                  {renderProfileInfoBtn('personalWpBlur', 'ব্লারের কাজ জানুন')}
+                                </div>
+                                <span className="font-mono tabular-nums text-emerald-400 font-bold">
+                                  {personalWallpaperBlur}px
+                                </span>
+                              </div>
+                              <input
+                                type="range"
+                                min={0}
+                                max={16}
+                                value={personalWallpaperBlur}
+                                onChange={(e) =>
+                                  setPersonalWallpaperBlur(Number(e.target.value))
+                                }
+                                className="w-full accent-emerald-500 cursor-pointer"
+                              />
+                              {renderProfileInfoBox(
+                                'personalWpBlur',
+                                'মেসেজ বাবল স্পষ্ট রেখে শুধু পেছনের ছবিটি নরমভাবে ঝাপসা করে, যাতে চোখে আরাম হয়।',
+                                'Softens only the wallpaper behind messages so chat text stays sharp.'
+                              )}
+                            </div>
+
+                            {personalWallpaperMsg && (
+                              <p
+                                className={`text-[11px] px-3 py-2 rounded-xl border ${
+                                  personalWallpaperMsg.type === 'ok'
+                                    ? 'bg-emerald-950/35 border-emerald-500/30 text-emerald-300'
+                                    : 'bg-rose-950/35 border-rose-500/30 text-rose-300'
+                                }`}
+                              >
+                                {personalWallpaperMsg.text}
                               </p>
                             )}
+
+                            <div className="pt-3 border-t border-slate-800/80 flex items-center justify-end gap-2 flex-wrap">
+                              {(user?.customWallpaperUrl || personalWallpaperDraft) && (
+                                <button
+                                  type="button"
+                                  disabled={personalWallpaperBusy}
+                                  onClick={async () => {
+                                    if (!user?.userId) return;
+                                    setPersonalWallpaperBusy(true);
+                                    setPersonalWallpaperMsg(null);
+                                    try {
+                                      setPersonalWallpaperDraft('');
+                                      await updateDoc(doc(db, 'users', user.userId), {
+                                        customWallpaperUrl: '',
+                                      });
+                                      setPersonalWallpaperMsg({
+                                        type: 'ok',
+                                        text: bn ? 'ব্যক্তিগত ওয়ালপেপার সরানো হয়েছে।' : 'Wallpaper cleared.',
+                                      });
+                                    } catch (err) {
+                                      setPersonalWallpaperMsg({
+                                        type: 'err',
+                                        text:
+                                          err instanceof Error ? err.message : 'Failed to clear.',
+                                      });
+                                    } finally {
+                                      setPersonalWallpaperBusy(false);
+                                    }
+                                  }}
+                                  className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 rounded-xl text-xs font-semibold cursor-pointer"
+                                >
+                                  {bn ? 'রিসেট করুন' : 'Clear Wallpaper'}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={personalWallpaperBusy || !personalWallpaperDraft.trim()}
+                                onClick={async () => {
+                                  if (!user?.userId || !personalWallpaperDraft.trim()) return;
+                                  setPersonalWallpaperBusy(true);
+                                  setPersonalWallpaperMsg(null);
+                                  try {
+                                    const res = await probeWallpaperImage(personalWallpaperDraft);
+                                    if (!res.ok || !res.resolvedUrl) {
+                                      setPersonalWallpaperMsg({
+                                        type: 'err',
+                                        text: res.isGoogleDrive
+                                          ? bn
+                                            ? 'Google Drive ছবি লোড হয়নি! Drive ফাইলটি "Anyone with the link" করুন অথবা সরাসরি আপলোড করুন।'
+                                            : 'Google Drive image failed to load. Set Drive sharing to "Anyone with the link" or upload file directly.'
+                                          : bn
+                                          ? 'সঠিক https:// সরাসরি ইমেজ লিংক দিন অথবা ফাইল আপলোড করুন।'
+                                          : 'Could not load image from this URL. Use a direct https:// image or upload file.',
+                                      });
+                                      return;
+                                    }
+                                    setPersonalWallpaperDraft(res.resolvedUrl);
+                                    await updateDoc(doc(db, 'users', user.userId), {
+                                      customWallpaperUrl: res.resolvedUrl,
+                                      customWallpaperDim: personalWallpaperDim,
+                                      customWallpaperOverlayColor: personalWallpaperOverlayColor,
+                                      customWallpaperBlur: personalWallpaperBlur,
+                                      customWallpaperFit: personalWallpaperFit,
+                                    });
+                                    setPersonalWallpaperMsg({
+                                      type: 'ok',
+                                      text: res.wasConverted
+                                        ? bn
+                                          ? 'Google Drive লিংক রূপান্তর করে চ্যাট ওয়ালপেপার সেট করা হয়েছে!'
+                                          : 'Google Drive link converted and chat wallpaper applied!'
+                                        : bn
+                                        ? 'আপনার চ্যাট ওয়ালপেপার সেভ হয়েছে!'
+                                        : 'Personal chat wallpaper saved!',
+                                    });
+                                  } catch (err) {
+                                    setPersonalWallpaperMsg({
+                                      type: 'err',
+                                      text:
+                                        err instanceof Error
+                                          ? err.message
+                                          : 'Failed to save wallpaper.',
+                                    });
+                                  } finally {
+                                    setPersonalWallpaperBusy(false);
+                                  }
+                                }}
+                                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                              >
+                                {personalWallpaperBusy ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Check className="w-3.5 h-3.5" />
+                                )}
+                                <span>{bn ? 'ওয়ালপেপার সেভ করুন' : 'Save Wallpaper'}</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="p-4 bg-slate-950/60 border border-slate-800 rounded-2xl text-xs text-slate-400">
+                          {bn
+                            ? 'অ্যাডমিন বর্তমানে ওয়ালপেপার পরিবর্তন সীমিত রেখেছেন।'
+                            : 'Wallpaper changes are currently managed by the administrator.'}
+                        </div>
+                      )
+                    )}
+
+                    {/* SECTION 4C: LANGUAGE, NOTIFICATIONS & APP UPDATES */}
+                    {appearanceSection === 'prefs' && (
+                      <div className="space-y-6">
+                        {/* Interface Language */}
+                        {features.allowLanguageSwitching && (
+                        <div className="space-y-2.5">
+                          <div className="text-xs font-semibold text-slate-400 px-0.5">
+                            {bn ? 'ইন্টারফেসের ভাষা' : 'Interface Language'}
+                          </div>
+
+                          <div className="bg-slate-950/40 border border-slate-800/80 rounded-2xl divide-y divide-slate-800/70 overflow-hidden">
+                            {[
+                              {
+                                id: 'en' as const,
+                                glyph: 'Aa',
+                                nameKey: 'langEnglishName',
+                                descKey: 'langEnglishDesc',
+                              },
+                              {
+                                id: 'bn' as const,
+                                glyph: 'অআ',
+                                nameKey: 'langBengaliName',
+                                descKey: 'langBengaliDesc',
+                              },
+                            ].map((item) => {
+                              const isSelected = language === item.id;
+                              return (
+                                <button
+                                  key={item.id}
+                                  type="button"
+                                  onClick={() => setLanguage(item.id)}
+                                  className={`w-full p-4 sm:px-5 text-left transition cursor-pointer flex items-center justify-between gap-3 ${
+                                    isSelected ? 'bg-emerald-500/10' : 'hover:bg-slate-800/40'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-3.5 min-w-0">
+                                    <span className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center text-xs font-bold text-emerald-400 shrink-0">
+                                      {item.glyph}
+                                    </span>
+                                    <div className="min-w-0">
+                                      <div className="text-[13px] font-semibold text-white">
+                                        {t(item.nameKey as Parameters<typeof t>[0])}
+                                      </div>
+                                      <div className="text-[11px] text-slate-400 mt-0.5">
+                                        {t(item.descKey as Parameters<typeof t>[0])}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  {isSelected && (
+                                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-400 shrink-0 whitespace-nowrap">
+                                      <Check className="w-4 h-4" />
+                                      <span>{t('currentLanguageBadge')}</span>
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                        )}
+
+                        {/* Message & Call Notifications */}
+                        {isAppNotificationSupported() && (
+                          <div className="space-y-2.5">
+                            <div className="text-xs font-semibold text-slate-400 px-0.5">
+                              {bn ? 'নোটিফিকেশন ও অ্যালার্ট' : 'Notifications & Alerts'}
+                            </div>
+
+                            <div className="p-4 sm:p-5 bg-slate-950/60 border border-slate-800 rounded-2xl space-y-3">
+                              <div className="flex items-start justify-between gap-3">
+                                <div className="flex items-start gap-3.5">
+                                  <div className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center text-emerald-400 shrink-0">
+                                    <Bell className="w-4 h-4" />
+                                  </div>
+                                  <div>
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                      <span className="text-xs font-semibold text-white">
+                                        {bn
+                                          ? 'মেসেজ ও কল নোটিফিকেশন'
+                                          : 'Message & Call Notifications'}
+                                      </span>
+                                      <span
+                                        className={`text-[11px] font-semibold ${
+                                          notifPermission === 'granted'
+                                            ? 'text-emerald-400'
+                                            : notifPermission === 'denied'
+                                            ? 'text-rose-400'
+                                            : 'text-amber-400'
+                                        }`}
+                                      >
+                                        ·{' '}
+                                        {notifPermission === 'granted'
+                                          ? bn
+                                            ? 'চালু'
+                                            : 'Active'
+                                          : notifPermission === 'denied'
+                                          ? bn
+                                            ? 'ব্লক করা'
+                                            : 'Blocked'
+                                          : bn
+                                          ? 'বন্ধ'
+                                          : 'Off'}
+                                      </span>
+                                    </div>
+                                    <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
+                                      {bn
+                                        ? 'অ্যাপ মিনিমাইজ অবস্থায় নতুন মেসেজ ও ইনকামিং কলের রিং-অ্যালার্ট পেতে এটি চালু রাখুন।'
+                                        : 'Keep alerts enabled for new messages and incoming calls while minimized.'}
+                                    </p>
+                                  </div>
+                                </div>
+                              </div>
+
+                              {notifPermission !== 'granted' && (
+                                <div className="flex items-center justify-between gap-3 pt-3 border-t border-slate-800">
+                                  <span className="text-[11px] text-slate-400">
+                                    {notifPermission === 'denied'
+                                      ? bn
+                                        ? 'ফোন/ব্রাউজার সেটিংস থেকে নোটিফিকেশন Allow করে দিন।'
+                                        : 'Allow notifications in device or browser site settings.'
+                                      : bn
+                                      ? '১ ক্লিকেই অনুমতি সক্রিয় করুন।'
+                                      : 'Click to grant notification permission.'}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      const next = await requestAppNotificationPermission();
+                                      setNotifPermission(next);
+                                    }}
+                                    className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-[11px] font-semibold cursor-pointer transition shrink-0 whitespace-nowrap"
+                                  >
+                                    {bn ? 'চালু করুন' : 'Enable'}
+                                  </button>
+                                </div>
+                              )}
+                            </div>
                           </div>
                         )}
+
+                        {/* App & Updates Section */}
+                        <div className="space-y-2.5">
+                          <div className="text-xs font-semibold text-slate-400 px-0.5">
+                            {bn ? 'অ্যাপ ও আপডেট' : 'App & Updates'}
+                          </div>
+                          <div className="p-4 bg-slate-950/40 border border-slate-800/80 rounded-2xl space-y-3">
+                            <PWAInstallButton variant="sidebar" />
+                            <div className="flex items-center justify-between text-[13px]">
+                              <span className="text-slate-400">
+                                {bn ? 'অ্যাপ সংস্করণ' : 'App Version'}
+                              </span>
+                              <span className="font-mono tabular-nums text-white text-xs">
+                                v{APP_VERSION.versionName}
+                              </span>
+                            </div>
+                            {isNativeApkApp() && features.enableManualUpdateCheck && (
+                              <div className="space-y-2 pt-2 border-t border-slate-800/60">
+                                <button
+                                  type="button"
+                                  onClick={handleCheckForUpdates}
+                                  disabled={checkingUpdate}
+                                  className="w-full py-2 px-3 bg-slate-900 hover:bg-slate-800 text-slate-200 rounded-xl text-xs font-medium border border-slate-800 flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-50"
+                                >
+                                  {checkingUpdate ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                                  ) : (
+                                    <RefreshCw className="w-3.5 h-3.5 text-emerald-400" />
+                                  )}
+                                  <span>
+                                    {checkingUpdate
+                                      ? bn
+                                        ? 'যাচাই হচ্ছে...'
+                                        : 'Checking...'
+                                      : bn
+                                      ? 'আপডেট চেক করুন'
+                                      : 'Check Updates'}
+                                  </span>
+                                </button>
+                                {updateStatusMessage && (
+                                  <p className="text-[11px] text-center text-slate-400">
+                                    {updateStatusMessage}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </div>
                 )}
 
@@ -1921,12 +2646,12 @@ export function ProfileModal({
                               <div className="flex items-center justify-between gap-2">
                                 <span className="text-xs font-bold text-white">{tk.subject}</span>
                                 <span
-                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold inline-flex items-center gap-1 ${
+                                  className={`text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 ${
                                     tk.status === 'resolved'
-                                      ? 'bg-emerald-500/20 text-emerald-300'
+                                      ? 'text-emerald-400'
                                       : tk.status === 'in_review'
-                                      ? 'bg-sky-500/20 text-sky-300'
-                                      : 'bg-amber-500/20 text-amber-300'
+                                      ? 'text-sky-400'
+                                      : 'text-amber-400'
                                   }`}
                                 >
                                   {tk.status === 'resolved' ? (
@@ -1934,11 +2659,17 @@ export function ProfileModal({
                                   ) : (
                                     <Clock className="w-3 h-3" />
                                   )}
-                                  <span>{tk.status}</span>
+                                  <span>
+                                    {tk.status === 'resolved'
+                                      ? bn ? 'সমাধান হয়েছে' : 'Resolved'
+                                      : tk.status === 'in_review'
+                                      ? bn ? 'পর্যালোচনাধীন' : 'In Review'
+                                      : bn ? 'অপেক্ষমাণ' : 'Pending'}
+                                  </span>
                                 </span>
                               </div>
                               <p className="text-xs text-slate-300 whitespace-pre-wrap">{tk.body}</p>
-                              <div className="text-[10px] text-slate-500">
+                              <div className="text-[10px] text-slate-500 tabular-nums">
                                 {new Date(tk.createdAt).toLocaleString()}
                               </div>
                               {tk.adminReply && (
@@ -1960,7 +2691,7 @@ export function ProfileModal({
                 {/* TAB 6: Dynamic About Anomah Chat */}
                 {activeTab === 'about' && features.enableAboutPage && (
                   <div className="space-y-6">
-                    <div className="p-5 sm:p-6 bg-slate-950/60 border border-slate-800 rounded-3xl flex flex-col items-center text-center space-y-3">
+                    <div className="p-5 sm:p-6 bg-slate-950/60 border border-slate-800 rounded-3xl flex flex-col items-center text-center space-y-2.5">
                       <AppLogo className="w-16 h-16 drop-shadow-md" />
                       <div>
                         <h4 className="text-lg font-bold text-white">{aboutConfig.appName}</h4>
@@ -1968,9 +2699,9 @@ export function ProfileModal({
                           {bn ? aboutConfig.taglineBn : aboutConfig.taglineEn}
                         </p>
                       </div>
-                      <span className="px-3 py-1 rounded-full bg-slate-900 border border-slate-700 text-[11px] font-mono text-slate-300">
-                        v{APP_VERSION.versionName} (Build {APP_VERSION.versionCode})
-                      </span>
+                      <div className="text-[11px] font-mono tabular-nums text-slate-400">
+                        v{APP_VERSION.versionName} · Build {APP_VERSION.versionCode}
+                      </div>
                     </div>
 
                     <div className="p-4 sm:p-5 bg-slate-950/40 border border-slate-800 rounded-2xl space-y-3">

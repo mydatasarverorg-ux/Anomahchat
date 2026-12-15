@@ -4,6 +4,7 @@ import {
   HardDrive,
   KeyRound,
   LifeBuoy,
+  Mail,
   MessageSquare,
   Palette,
   Radio,
@@ -23,6 +24,7 @@ export type AdminTabId =
   | 'users'
   | 'security_policy'
   | 'chat_audit'
+  | 'mail_audit'
   | 'backup'
   | 'recovery'
   | 'support'
@@ -40,6 +42,7 @@ interface AdminSidebarProps {
   onSelectTab: (tab: AdminTabId) => void;
   totalUsersCount: number;
   totalChatsCount: number;
+  totalMailsCount?: number;
   pendingRecoveryCount: number;
   pendingSupportCount?: number;
   pendingReportsCount: number;
@@ -54,6 +57,7 @@ export function AdminSidebar({
   onSelectTab,
   totalUsersCount,
   totalChatsCount,
+  totalMailsCount = 0,
   pendingRecoveryCount,
   pendingSupportCount = 0,
   pendingReportsCount,
@@ -81,6 +85,12 @@ export function AdminSidebar({
           label: t('adminTabChatAudit'),
           icon: MessageSquare,
           count: totalChatsCount,
+        },
+        {
+          id: 'mail_audit',
+          label: t('adminTabMailAudit'),
+          icon: Mail,
+          count: totalMailsCount,
         },
         {
           id: 'reports',

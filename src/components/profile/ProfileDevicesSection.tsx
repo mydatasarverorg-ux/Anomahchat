@@ -252,7 +252,11 @@ export function ProfileDevicesSection({
               />
             </button>
           ) : (
-            <span className="text-[11px] font-semibold text-slate-300 shrink-0 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800">
+            <span
+              className={`text-xs font-semibold shrink-0 whitespace-nowrap ${
+                userEffective2FA ? 'text-emerald-400' : 'text-slate-400'
+              }`}
+            >
               {userEffective2FA ? (bn ? 'সক্রিয়' : 'ON') : bn ? 'নিষ্ক্রিয়' : 'OFF'}
             </span>
           )}

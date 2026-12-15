@@ -3,6 +3,7 @@ import {
   HardDrive,
   KeyRound,
   Lock,
+  Mail,
   MessageSquare,
   ShieldCheck,
   Users,
@@ -16,6 +17,7 @@ interface AdminOverviewTabProps {
   totalUsersCount: number;
   onlineUsersCount: number;
   totalChatsCount: number;
+  totalMailsCount?: number;
   pendingRecoveryCount: number;
   pendingReportsCount: number;
   bannedUsersCount: number;
@@ -28,6 +30,7 @@ export function AdminOverviewTab({
   totalUsersCount,
   onlineUsersCount,
   totalChatsCount,
+  totalMailsCount = 0,
   pendingRecoveryCount,
   pendingReportsCount,
   bannedUsersCount,
@@ -201,7 +204,7 @@ export function AdminOverviewTab({
           <button
             type="button"
             onClick={() => onSelectTab('chat_audit')}
-            className="p-4 sm:px-5 hover:bg-slate-800/40 text-left transition cursor-pointer flex items-center gap-3.5 md:border-r md:border-slate-800/70 md:border-b-0"
+            className="p-4 sm:px-5 hover:bg-slate-800/40 text-left transition cursor-pointer flex items-center gap-3.5 md:border-r md:border-slate-800/70"
           >
             <span className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center shrink-0">
               <MessageSquare className="w-4 h-4 text-sky-400" />
@@ -218,8 +221,26 @@ export function AdminOverviewTab({
 
           <button
             type="button"
-            onClick={() => onSelectTab('backup')}
+            onClick={() => onSelectTab('mail_audit')}
             className="p-4 sm:px-5 hover:bg-slate-800/40 text-left transition cursor-pointer flex items-center gap-3.5"
+          >
+            <span className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center shrink-0">
+              <Mail className="w-4 h-4 text-emerald-400" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-[13px] font-semibold text-white">{t('mailAuditTitle')}</div>
+              <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
+                {bn
+                  ? `${totalMailsCount}টি @anomah.me মেইল ও রিপ্লাই পরিদর্শন`
+                  : `Inspect ${totalMailsCount} @anomah.me mail threads`}
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onSelectTab('backup')}
+            className="p-4 sm:px-5 hover:bg-slate-800/40 text-left transition cursor-pointer flex items-center gap-3.5 md:border-r md:border-slate-800/70 md:border-b-0"
           >
             <span className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center shrink-0">
               <HardDrive className="w-4 h-4 text-purple-400" />

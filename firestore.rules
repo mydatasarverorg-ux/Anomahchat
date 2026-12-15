@@ -103,7 +103,9 @@ service cloud.firestore {
           'phoneHistory', 'lastPhoneChangedAt', 'lastPhoneChangedAtMs', 'phoneChangeCooldownBypass', 'deviceLimits',
           'requireDeviceApproval', 'discoverableByPhone', 'photoURL', 'about', 'username',
           'hasAppLockPin', 'status', 'deleteRequestedAt', 'deleteScheduledAt',
-          'themePreference', 'customThemeId', 'mailInboxThemeId', 'primaryMailHandle', 'mailAliases', 'featureOverrides',
+          'themePreference', 'customThemeId', 'mailInboxThemeId', 'customWallpaperUrl', 'customWallpaperDim',
+          'customWallpaperOverlayColor', 'customWallpaperBlur', 'customWallpaperFit',
+          'primaryMailHandle', 'mailAliases', 'featureOverrides',
           'role', 'isBanned', 'banReason', 'bannedAt',
           'bannedBy', 'bannedUntil', 'bannedUntilMs', 'warningNotice',
           'warningIssuedAt', 'warningDismissed', 'isOnline', 'lastSeen',
@@ -138,6 +140,11 @@ service cloud.firestore {
         && (!('themePreference' in data) || data.themePreference in ['deep-slate', 'minimal-light', 'telegram-blue'])
         && (!('customThemeId' in data) || data.customThemeId == null || (data.customThemeId is string && data.customThemeId.size() <= 64))
         && (!('mailInboxThemeId' in data) || data.mailInboxThemeId == null || (data.mailInboxThemeId is string && data.mailInboxThemeId.size() <= 64))
+        && (!('customWallpaperUrl' in data) || data.customWallpaperUrl == null || isSafeMediaUrl(data.customWallpaperUrl))
+        && (!('customWallpaperDim' in data) || data.customWallpaperDim == null || (data.customWallpaperDim is number && data.customWallpaperDim >= 0 && data.customWallpaperDim <= 90))
+        && (!('customWallpaperOverlayColor' in data) || data.customWallpaperOverlayColor == null || isHexColor(data.customWallpaperOverlayColor))
+        && (!('customWallpaperBlur' in data) || data.customWallpaperBlur == null || (data.customWallpaperBlur is number && data.customWallpaperBlur >= 0 && data.customWallpaperBlur <= 20))
+        && (!('customWallpaperFit' in data) || data.customWallpaperFit == null || data.customWallpaperFit in ['cover', 'contain', 'repeat'])
         && (!('primaryMailHandle' in data) || (data.primaryMailHandle is string && data.primaryMailHandle.size() <= 32))
         && (!('mailAliases' in data) || (data.mailAliases is list && data.mailAliases.size() <= 10 && (data.mailAliases.size() == 0 || data.mailAliases[0] is map)))
         && (!('featureOverrides' in data) || data.featureOverrides == null || (
@@ -640,12 +647,12 @@ service cloud.firestore {
     function isValidPlatformFeatureConfig(data) {
       return data.keys().hasAll(['enableMailSystem', 'updatedAt', 'updatedBy'])
         && data.keys().hasOnly([
-          'enableMailSystem', 'enableQrScanner', 'enableProfileShare', 'enableFriendsSystem',
+          'enableMailSystem', 'enableQrScanner', 'enableProfileShare', 'allowQrDownload', 'enableFriendsSystem',
           'enableSupportDesk', 'enableAboutPage', 'enableManualUpdateCheck', 'enablePwaInstallPrompt',
           'showGlobalAnnouncements', 'allowUserToUserMail', 'allowMailAliases', 'maxMailAliasesPerUser',
           'allowPrimaryMailChange', 'allowMailAttachments', 'maxMailAttachmentSizeMb', 'dailyMailSendLimit',
           'maxMailBodyLength', 'allowMailFromNonFriends', 'mailTrashAutoPurgeDays', 'reservedMailHandles',
-          'allowImageSharing', 'allowVoiceNotes', 'maxVoiceNoteSeconds', 'allowMessageEdit',
+          'allowImageSharing', 'allowImageDownload', 'allowVoiceNotes', 'maxVoiceNoteSeconds', 'allowMessageEdit',
           'messageEditWindowMinutes', 'allowMessageDelete', 'allowDeleteConversation', 'allowMessageReplies',
           'allowEmojiReactions', 'allowCopyMessageText', 'allowMessageSeenInfo', 'allowInAppSounds',
           'allowChatFilterTabs', 'maxMessageLength', 'enableAudioCalls', 'enableVideoCalls',
@@ -661,6 +668,8 @@ service cloud.firestore {
           'updatedAt', 'updatedBy'
         ])
         && data.enableMailSystem is bool
+        && (!('allowQrDownload' in data) || data.allowQrDownload is bool)
+        && (!('allowImageDownload' in data) || data.allowImageDownload is bool)
         && data.updatedAt is string && data.updatedAt.size() <= 64
         && data.updatedBy is string && data.updatedBy.size() <= 150
         && (!('reservedMailHandles' in data) || (data.reservedMailHandles is list && data.reservedMailHandles.size() <= 80 && (data.reservedMailHandles.size() == 0 || data.reservedMailHandles[0] is string)))
@@ -706,7 +715,9 @@ service cloud.firestore {
           'incomingTextColor', 'textPrimary', 'textMuted', 'createdAt', 'updatedAt', 'createdBy'
         ])
         && data.keys().hasOnly([
-          'id', 'name', 'description', 'isActive', 'canvasBg', 'canvasWallpaperUrl',
+          'id', 'name', 'description', 'isActive', 'baseMode', 'canvasBg', 'canvasWallpaperUrl',
+          'wallpaperOpacity', 'wallpaperOverlayColor', 'wallpaperBlur', 'wallpaperFit',
+          'wallpaperPosition', 'wallpaperTileSize', 'panelOpacity',
           'panelBg', 'cardBg', 'borderColor', 'accentColor', 'outgoingBubbleBg',
           'outgoingTextColor', 'incomingBubbleBg', 'incomingTextColor', 'textPrimary',
           'textMuted', 'createdAt', 'updatedAt', 'createdBy'
@@ -715,8 +726,16 @@ service cloud.firestore {
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
         && (!('description' in data) || (data.description is string && data.description.size() <= 160))
         && data.isActive is bool
+        && (!('baseMode' in data) || data.baseMode in ['dark', 'light'])
         && isHexColor(data.canvasBg)
         && (!('canvasWallpaperUrl' in data) || isSafeMediaUrl(data.canvasWallpaperUrl))
+        && (!('wallpaperOpacity' in data) || (data.wallpaperOpacity is number && data.wallpaperOpacity >= 0 && data.wallpaperOpacity <= 90))
+        && (!('wallpaperOverlayColor' in data) || isHexColor(data.wallpaperOverlayColor))
+        && (!('wallpaperBlur' in data) || (data.wallpaperBlur is number && data.wallpaperBlur >= 0 && data.wallpaperBlur <= 20))
+        && (!('wallpaperFit' in data) || data.wallpaperFit in ['cover', 'contain', 'repeat'])
+        && (!('wallpaperPosition' in data) || data.wallpaperPosition in ['center', 'top', 'bottom'])
+        && (!('wallpaperTileSize' in data) || (data.wallpaperTileSize is number && data.wallpaperTileSize >= 80 && data.wallpaperTileSize <= 500))
+        && (!('panelOpacity' in data) || (data.panelOpacity is number && data.panelOpacity >= 50 && data.panelOpacity <= 100))
         && isHexColor(data.panelBg)
         && isHexColor(data.cardBg)
         && isHexColor(data.borderColor)
@@ -934,9 +953,15 @@ service cloud.firestore {
               )
             )
           ) ||
-          // Action 3: Toggle Quick App-Lock PIN flag, Optional New-Device 2FA flag, or Mail Handles/Themes
+          // Action 3: Toggle Quick App-Lock PIN flag, Optional New-Device 2FA flag, Appearance, or Mail Handles
           incoming().diff(existing()).affectedKeys().hasOnly(['hasAppLockPin']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['requireDeviceApproval']) ||
+          (isCallerNotBanned() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'themePreference', 'customThemeId', 'mailInboxThemeId',
+              'customWallpaperUrl', 'customWallpaperDim',
+              'customWallpaperOverlayColor', 'customWallpaperBlur', 'customWallpaperFit'
+            ])) ||
           (isCallerNotBanned() &&
             incoming().diff(existing()).affectedKeys().hasOnly(['primaryMailHandle', 'mailAliases']) &&
             (!('primaryMailHandle' in incoming().diff(existing()).affectedKeys()) ||
