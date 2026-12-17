@@ -523,14 +523,14 @@ export function ProfileModal({
     }
     let cancelled = false;
     const timer = setTimeout(async () => {
-      const st = await getPhoneSlotStatus(check.normalized);
+      const st = await getPhoneSlotStatus(check.normalized, features.maxAccountsPerPhone);
       if (!cancelled) setPhoneSlotStatus(st);
     }, 350);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [phoneNumber, language]);
+  }, [phoneNumber, language, features.maxAccountsPerPhone]);
 
   const cleanUsernameInput = username.trim().toLowerCase().replace(/^@/, '');
 
@@ -1625,11 +1625,12 @@ export function ProfileModal({
                                 <button
                                   type="button"
                                   onClick={async () => {
-                                    setTheme('deep-slate');
+                                    const fallbackTheme = features.defaultTheme || 'deep-slate';
+                                    setTheme(fallbackTheme);
                                     if (user?.userId) {
                                       await updateDoc(doc(db, 'users', user.userId), {
                                         customThemeId: '',
-                                        themePreference: 'deep-slate',
+                                        themePreference: fallbackTheme,
                                       });
                                       flashSuccess(bn ? 'ডিফল্ট থিমে ফিরে এসেছে।' : 'Switched back to built-in theme.');
                                     }
@@ -2571,8 +2572,8 @@ export function ProfileModal({
                           >
                             <option value="bug">{bn ? 'বাগ বা টেকনিক্যাল সমস্যা' : 'Bug / Technical Issue'}</option>
                             <option value="account">{bn ? 'অ্যাকাউন্ট ও প্রাইভেসি' : 'Account & Privacy'}</option>
-                            <option value="abuse">{bn ? 'নিরাপত্তা ও অভিযোগ' : 'Safety & Abuse Report'}</option>
-                            <option value="feature">{bn ? 'নতুন ফিচারের পরামর্শ' : 'Feature Request'}</option>
+                            <option value="safety">{bn ? 'নিরাপত্তা ও অভিযোগ' : 'Safety & Abuse Report'}</option>
+                            <option value="feedback">{bn ? 'নতুন ফিচারের পরামর্শ' : 'Feature Request & Feedback'}</option>
                             <option value="other">{bn ? 'অন্যান্য' : 'Other Inquiry'}</option>
                           </select>
                         </div>
@@ -2825,7 +2826,7 @@ export function ProfileModal({
                       <div className="pb-4 border-b border-slate-800">
                         <h4 className="text-base font-bold text-rose-400 tracking-tight flex items-center gap-2">
                           <AlertCircle className="w-4 h-4" />
-                          <span>{t('dangerZoneTitle')}</span>
+                          <span>{t('dangerZoneTitle', { days: features.accountDeleteGraceDays })}</span>
                         </h4>
                         <p className="text-xs text-slate-400 mt-1 leading-relaxed">
                           {bn
@@ -2835,11 +2836,13 @@ export function ProfileModal({
                       </div>
 
                       <div className="p-4 sm:p-5 bg-rose-950/15 border border-rose-900/40 rounded-2xl space-y-4">
-                        <p className="text-xs text-slate-300 leading-relaxed">{t('dangerZoneP1')}</p>
+                        <p className="text-xs text-slate-300 leading-relaxed">
+                          {t('dangerZoneP1', { days: features.accountDeleteGraceDays })}
+                        </p>
                         <ul className="text-xs text-slate-400 space-y-1.5 list-disc pl-4 leading-relaxed">
                           <li>{t('dangerZoneL1')}</li>
-                          <li>{t('dangerZoneL2')}</li>
-                          <li>{t('dangerZoneL3')}</li>
+                          <li>{t('dangerZoneL2', { days: features.accountDeleteGraceDays })}</li>
+                          <li>{t('dangerZoneL3', { days: features.accountDeleteGraceDays })}</li>
                         </ul>
                         <div className="pt-3 border-t border-rose-500/20 flex justify-end">
                           <button
@@ -2903,7 +2906,9 @@ export function ProfileModal({
             <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4">
               <div className="text-center space-y-1">
                 <h4 className="text-sm font-bold text-white">{t('confirmDeleteModalTitle')}</h4>
-                <p className="text-xs text-slate-400">{t('confirmDeleteModalDesc')}</p>
+                <p className="text-xs text-slate-400">
+                  {t('confirmDeleteModalDesc', { days: features.accountDeleteGraceDays })}
+                </p>
               </div>
               <input
                 type="text"

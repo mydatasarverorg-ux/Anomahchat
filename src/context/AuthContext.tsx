@@ -18,7 +18,7 @@ import {
   reauthenticateWithPopup,
   type User as FirebaseUser,
 } from 'firebase/auth';
-import { doc, updateDoc, onSnapshot, deleteField } from 'firebase/firestore';
+import { doc, getDoc, updateDoc, onSnapshot, deleteField } from 'firebase/firestore';
 import { auth, googleProvider, db } from '../firebase/config';
 import {
   syncUserProfile,
@@ -74,11 +74,16 @@ import {
   toggleDeviceTrust,
   updateUserRequireDeviceApproval,
 } from '../services/deviceSessionService';
+import {
+  DEFAULT_PLATFORM_FEATURE_CONFIG,
+  normalizePlatformFeatureConfig,
+} from '../services/platformConfigService';
 import type {
   AdminSecuritySettings,
   AppSecuritySettings,
   DeviceSession,
   PhoneChangeHistoryEntry,
+  PlatformFeatureConfig,
   PublicAuthFlags,
   ThemeMode,
   UserProfile,
@@ -415,16 +420,55 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const knownAdminAlertIdsRef = useRef<Set<string>>(new Set());
   const wasSessionActiveRef = useRef(false);
 
+  const publicAuthFlagsRef = useRef<PublicAuthFlags>(DEFAULT_PUBLIC_AUTH_FLAGS);
+
   // Unconditional pre-login subscription to zero-PII public auth feature flags
   useEffect(() => {
     return subscribeToPublicAuthFlags((flags) => {
+      publicAuthFlagsRef.current = flags;
       setPublicAuthFlags(flags);
+      try {
+        if (!localStorage.getItem('anomah_chat_theme') && flags.defaultTheme) {
+          setThemeState(flags.defaultTheme);
+        }
+      } catch {
+        // ignore storage
+      }
     });
   }, []);
 
+  const fetchLivePlatformControls = async (): Promise<PlatformFeatureConfig> => {
+    const flags = publicAuthFlagsRef.current;
+    if (!auth.currentUser) {
+      return normalizePlatformFeatureConfig({
+        ...DEFAULT_PLATFORM_FEATURE_CONFIG,
+        allowNewSignups: flags.allowNewSignups,
+        enableGoogleSignIn: flags.enableGoogleSignIn,
+        enableEmailPasswordSignIn: flags.enableEmailPasswordSignIn,
+        enablePwaInstallPrompt: flags.enablePwaInstallPrompt,
+        allowQuickTapSavedAccounts: flags.allowQuickTapSavedAccounts,
+        maxAccountsPerPhone: flags.maxAccountsPerPhone,
+        allowLanguageSwitching: flags.allowLanguageSwitching,
+        defaultTheme: flags.defaultTheme,
+        allowPinDeviceApproval: flags.allowPinDeviceApproval,
+      });
+    }
+    try {
+      const snap = await getDoc(doc(db, 'app_settings', 'platform_controls'));
+      if (snap.exists()) {
+        return normalizePlatformFeatureConfig(snap.data() as Partial<PlatformFeatureConfig>);
+      }
+    } catch {
+      // fallback to defaults
+    }
+    return DEFAULT_PLATFORM_FEATURE_CONFIG;
+  };
+
   const [theme, setThemeState] = useState<ThemeMode>(() => {
-    const saved = localStorage.getItem('anomah_chat_theme') as ThemeMode;
-    return saved || 'deep-slate';
+    const saved = localStorage.getItem('anomah_chat_theme') as ThemeMode | null;
+    return saved === 'minimal-light' || saved === 'telegram-blue' || saved === 'deep-slate'
+      ? saved
+      : 'deep-slate';
   });
 
   const setTheme = (newTheme: ThemeMode) => {
@@ -712,7 +756,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const status = checkAccountDeletionStatus(profile);
     if (status.isScheduled) {
       if (status.isExpired) {
-        setAuthError('This account was scheduled for deletion and the 15-day recovery period has expired.');
+        const lang = getActiveLanguage();
+        setAuthError(
+          lang === 'bn'
+            ? 'এই অ্যাকাউন্টটি ডিলিট শিডিউলে ছিল এবং রিকভারির সময়সীমা শেষ হয়ে গেছে।'
+            : 'This account was scheduled for deletion and its recovery grace period has expired.'
+        );
         return false;
       } else {
         setDeletionNotice({ daysRemaining: status.daysRemaining });
@@ -775,7 +824,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               setIsAppLocked(false);
             }
             setUser(profile);
-            if (isDeviceAccountSaved(profile.userId) && profile.email) {
+            if (
+              publicAuthFlagsRef.current.allowQuickTapSavedAccounts !== false &&
+              isDeviceAccountSaved(profile.userId) &&
+              profile.email
+            ) {
               const isGoogleUser = current.providerData.some((p) => p.providerId === 'google.com');
               const isMagicLinkUser =
                 current.providerData.some((p) => p.providerId === 'emailLink') &&
@@ -890,7 +943,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (devSess?.status === 'active') {
           setPresence(res.user.uid, true);
         }
-        if (consumeRememberDevicePending() || isDeviceAccountSaved(profile.userId)) {
+        if (
+          flags.allowQuickTapSavedAccounts !== false &&
+          (consumeRememberDevicePending() || isDeviceAccountSaved(profile.userId))
+        ) {
           if (profile.email) {
             saveDeviceAccount({
               userId: profile.userId,
@@ -967,7 +1023,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             }
           }
 
-          await claimPhoneSlot(res.user.uid, cleanPhone, lang);
+          await claimPhoneSlot(res.user.uid, cleanPhone, lang, flags.maxAccountsPerPhone);
           claimedSlot = true;
 
           markPinSessionUnlocked(res.user.uid);
@@ -1003,7 +1059,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (devSess?.status === 'active') {
             setPresence(res.user.uid, true);
           }
-          if (consumeRememberDevicePending()) {
+          if (flags.allowQuickTapSavedAccounts !== false && consumeRememberDevicePending()) {
             saveDeviceAccount({
               userId: profile.userId,
               displayName: profile.displayName,
@@ -1104,7 +1160,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (devSess?.status === 'active') {
           setPresence(res.user.uid, true);
         }
-        if (consumeRememberDevicePending() || isDeviceAccountSaved(profile.userId)) {
+        if (
+          flags.allowQuickTapSavedAccounts !== false &&
+          (consumeRememberDevicePending() || isDeviceAccountSaved(profile.userId))
+        ) {
           saveDeviceAccount({
             userId: profile.userId,
             displayName: profile.displayName,
@@ -1297,7 +1356,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (devSess?.status === 'active') {
           setPresence(res.user.uid, true);
         }
-        if (consumeRememberDevicePending() || isDeviceAccountSaved(profile.userId)) {
+        if (
+          flags.allowQuickTapSavedAccounts !== false &&
+          (consumeRememberDevicePending() || isDeviceAccountSaved(profile.userId))
+        ) {
           saveDeviceAccount({
             userId: profile.userId,
             displayName: profile.displayName,
@@ -1510,7 +1572,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       console.warn('Super Admin root account deletion prevented.');
       return;
     }
-    await scheduleAccountDeletion(user.userId);
+    const liveFeatures = await fetchLivePlatformControls();
+    if (!liveFeatures.allowSelfAccountDeletion) {
+      throw new Error(
+        getActiveLanguage() === 'bn'
+          ? 'অ্যাডমিন বর্তমানে নিজে অ্যাকাউন্ট ডিলিট করার অপশন বন্ধ রেখেছেন।'
+          : 'Self account deletion is currently disabled by administrator.'
+      );
+    }
+    await scheduleAccountDeletion(user.userId, liveFeatures.accountDeleteGraceDays);
     await signOutUser();
   };
 
@@ -1556,8 +1626,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const isCanonicalChange = Boolean(oldKey && oldKey !== validation.canonicalKey);
     const shouldReleaseOld = Boolean(user.phoneNumber && isCanonicalChange);
 
+    const liveFeatures = await fetchLivePlatformControls();
+
     try {
-      await claimPhoneSlot(user.userId, cleanPhone, lang);
+      await claimPhoneSlot(user.userId, cleanPhone, lang, liveFeatures.maxAccountsPerPhone);
     } catch (err) {
       const formatted = formatPhoneLimitError(err, lang);
       throw new Error(formatted || (err instanceof Error ? err.message : 'Unable to save mobile number.'));
@@ -1638,6 +1710,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
 
+    const liveFeatures = await fetchLivePlatformControls();
+
     let resolvedPhone: string | undefined = user.phoneNumber;
     let isCanonicalPhoneChange = false;
     let claimedNewSlotPhone: string | null = null;
@@ -1666,8 +1740,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           );
         }
 
-        const COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
-        if (user.lastPhoneChangedAt && !user.phoneChangeCooldownBypass) {
+        const cooldownDays = liveFeatures.phoneChangeCooldownDays;
+        const COOLDOWN_MS = cooldownDays * 24 * 60 * 60 * 1000;
+        if (cooldownDays > 0 && user.lastPhoneChangedAt && !user.phoneChangeCooldownBypass) {
           const lastChangeMs = new Date(user.lastPhoneChangedAt).getTime();
           if (Number.isFinite(lastChangeMs) && Date.now() - lastChangeMs < COOLDOWN_MS) {
             const daysLeft = Math.max(
@@ -1676,15 +1751,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             );
             throw new Error(
               lang === 'bn'
-                ? `নিরাপত্তার স্বার্থে প্রতি ৩০ দিনে একবারের বেশি মোবাইল নম্বর বদলানো যাবে না (আরও ${daysLeft} দিন বাকি)। জরুরি হলে সাপোর্ট অ্যাডমিনের সাথে যোগাযোগ করুন।`
-                : `For security, mobile number can only be changed once every 30 days (${daysLeft} days remaining). Contact support admin if urgent.`
+                ? `নিরাপত্তার স্বার্থে প্রতি ${cooldownDays} দিনে একবারের বেশি মোবাইল নম্বর বদলানো যাবে না (আরও ${daysLeft} দিন বাকি)। জরুরি হলে সাপোর্ট অ্যাডমিনের সাথে যোগাযোগ করুন।`
+                : `For security, mobile number can only be changed once every ${cooldownDays} days (${daysLeft} days remaining). Contact support admin if urgent.`
             );
           }
         }
       }
 
       try {
-        await claimPhoneSlot(user.userId, resolvedPhone, lang);
+        await claimPhoneSlot(user.userId, resolvedPhone, lang, liveFeatures.maxAccountsPerPhone);
         if (isCanonicalPhoneChange || !previousPhone) {
           claimedNewSlotPhone = resolvedPhone;
         }
@@ -1793,7 +1868,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       username: typeof resolvedUsername === 'string' ? resolvedUsername : undefined,
     };
     setUser(merged);
-    if (isDeviceAccountSaved(user.userId) && user.email) {
+    if (
+      liveFeatures.allowQuickTapSavedAccounts &&
+      isDeviceAccountSaved(user.userId) &&
+      user.email
+    ) {
       const isGoogleUser = auth.currentUser?.providerData.some((p) => p.providerId === 'google.com');
       const isMagicLinkUser =
         auth.currentUser?.providerData.some((p) => p.providerId === 'emailLink') &&
@@ -1988,6 +2067,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     pin: string
   ): Promise<{ success: boolean; error?: string }> => {
     if (!user) return { success: false, error: 'Not signed in.' };
+    const lang = getActiveLanguage();
+    const liveFeatures = await fetchLivePlatformControls();
+    if (!liveFeatures.allowPinDeviceApproval) {
+      return {
+        success: false,
+        error:
+          lang === 'bn'
+            ? 'অ্যাডমিন পিনের মাধ্যমে ডিভাইস অনুমোদন বন্ধ রেখেছেন।'
+            : 'Device approval via App-Lock PIN is disabled by administrator.',
+      };
+    }
     const result = await verifyAppLockPin(user.userId, pin);
     if (!result.success) return result;
     await approveDeviceSession(

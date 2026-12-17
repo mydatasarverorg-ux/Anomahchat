@@ -49,6 +49,11 @@ export const DEFAULT_PUBLIC_AUTH_FLAGS: PublicAuthFlags = {
   enableGoogleSignIn: true,
   enableEmailPasswordSignIn: true,
   enablePwaInstallPrompt: true,
+  allowQuickTapSavedAccounts: true,
+  maxAccountsPerPhone: 3,
+  allowLanguageSwitching: true,
+  defaultTheme: 'deep-slate',
+  allowPinDeviceApproval: true,
   maintenanceMode: false,
   maintenanceMessageEn: '',
   maintenanceMessageBn: '',
@@ -288,6 +293,19 @@ function normalizePublicAuthFlags(
     enableGoogleSignIn: data.enableGoogleSignIn !== false,
     enableEmailPasswordSignIn: data.enableEmailPasswordSignIn !== false,
     enablePwaInstallPrompt: data.enablePwaInstallPrompt !== false,
+    allowQuickTapSavedAccounts: data.allowQuickTapSavedAccounts !== false,
+    maxAccountsPerPhone:
+      typeof data.maxAccountsPerPhone === 'number' && Number.isFinite(data.maxAccountsPerPhone)
+        ? Math.min(10, Math.max(1, Math.round(data.maxAccountsPerPhone)))
+        : 3,
+    allowLanguageSwitching: data.allowLanguageSwitching !== false,
+    defaultTheme:
+      data.defaultTheme === 'minimal-light' ||
+      data.defaultTheme === 'telegram-blue' ||
+      data.defaultTheme === 'deep-slate'
+        ? data.defaultTheme
+        : 'deep-slate',
+    allowPinDeviceApproval: data.allowPinDeviceApproval !== false,
     maintenanceMode: data.maintenanceMode === true,
     maintenanceMessageEn:
       typeof data.maintenanceMessageEn === 'string' ? data.maintenanceMessageEn.slice(0, 500) : '',

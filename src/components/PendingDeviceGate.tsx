@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import QRCode from 'qrcode';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { usePlatform } from '../context/PlatformContext';
 import { submitRecoveryRequest } from '../services/adminService';
 import { buildDeviceApprovalQrString } from '../utils/accountShortcut';
 import {
@@ -34,6 +35,7 @@ export function PendingDeviceGate() {
     hasPasswordProvider,
   } = useAuth();
   const { language } = useLanguage();
+  const { features } = usePlatform();
 
   const [pinInput, setPinInput] = useState('');
   const [pinBusy, setPinBusy] = useState(false);
@@ -417,7 +419,7 @@ export function PendingDeviceGate() {
         )}
 
         {/* Self-Verify with App-Lock PIN (Backup if user doesn't have the other device nearby) */}
-        {user.hasAppLockPin && (
+        {user.hasAppLockPin && features.allowPinDeviceApproval && (
           <form
             onSubmit={handlePinApprove}
             className="p-3.5 bg-slate-950/70 border border-slate-800 rounded-2xl space-y-2.5"

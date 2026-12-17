@@ -110,7 +110,20 @@ export interface PhoneSlotStatus {
   containsUid: (uid?: string | null) => boolean;
 }
 
-export async function getPhoneSlotStatus(rawPhone?: string | null): Promise<PhoneSlotStatus | null> {
+function resolvePhoneSlotMaxLimit(customMaxLimit?: number, existingLimit?: number): number {
+  if (typeof customMaxLimit === 'number' && Number.isFinite(customMaxLimit)) {
+    return Math.min(10, Math.max(1, Math.round(customMaxLimit)));
+  }
+  if (typeof existingLimit === 'number' && Number.isFinite(existingLimit) && existingLimit >= 1) {
+    return Math.min(10, Math.max(1, Math.round(existingLimit)));
+  }
+  return MAX_ACCOUNTS_PER_PHONE;
+}
+
+export async function getPhoneSlotStatus(
+  rawPhone?: string | null,
+  customMaxLimit?: number
+): Promise<PhoneSlotStatus | null> {
   const phoneHash = await hashPhoneForRegistry(rawPhone);
   if (!phoneHash) return null;
 
@@ -120,7 +133,7 @@ export async function getPhoneSlotStatus(rawPhone?: string | null): Promise<Phon
       return {
         phoneHash,
         usedSlots: 0,
-        maxLimit: MAX_ACCOUNTS_PER_PHONE,
+        maxLimit: resolvePhoneSlotMaxLimit(customMaxLimit),
         isBlocked: false,
         manualBlock: false,
         containsUid: () => false,
@@ -128,8 +141,7 @@ export async function getPhoneSlotStatus(rawPhone?: string | null): Promise<Phon
     }
     const data = snap.data() as PhoneRegistryEntry;
     const uids = Array.isArray(data.accountUids) ? data.accountUids : [];
-    const maxLimit =
-      typeof data.maxLimit === 'number' && data.maxLimit >= 1 ? data.maxLimit : MAX_ACCOUNTS_PER_PHONE;
+    const maxLimit = resolvePhoneSlotMaxLimit(customMaxLimit, data.maxLimit);
     return {
       phoneHash,
       usedSlots: uids.length,
@@ -147,7 +159,8 @@ export async function getPhoneSlotStatus(rawPhone?: string | null): Promise<Phon
 export async function claimPhoneSlot(
   uid: string,
   rawPhone: string,
-  language: 'en' | 'bn' | string = 'en'
+  language: 'en' | 'bn' | string = 'en',
+  customMaxLimit?: number
 ): Promise<{ phoneHash: string; normalizedPhone: string; usedSlots: number; maxLimit: number }> {
   const validation = validateMobileNumber(rawPhone, language);
   if (!validation.valid) {
@@ -168,10 +181,11 @@ export async function claimPhoneSlot(
   const result = await runTransaction(db, async (tx) => {
     const snap = await tx.get(regRef);
     if (!snap.exists()) {
+      const initialLimit = resolvePhoneSlotMaxLimit(customMaxLimit);
       const entry: PhoneRegistryEntry = {
         phoneHash,
         accountUids: [uid],
-        maxLimit: MAX_ACCOUNTS_PER_PHONE,
+        maxLimit: initialLimit,
         isBlocked: false,
         manualBlock: false,
         bannedUids: [],
@@ -179,15 +193,14 @@ export async function claimPhoneSlot(
         updatedAt: nowIso,
       };
       tx.set(regRef, entry);
-      return { usedSlots: 1, maxLimit: MAX_ACCOUNTS_PER_PHONE };
+      return { usedSlots: 1, maxLimit: initialLimit };
     }
 
     const data = snap.data() as PhoneRegistryEntry;
     const uids = Array.isArray(data.accountUids) ? data.accountUids : [];
     const bannedUids = Array.isArray(data.bannedUids) ? data.bannedUids : [];
     const releasedUids = Array.isArray(data.manuallyReleasedUids) ? data.manuallyReleasedUids : [];
-    const limit =
-      typeof data.maxLimit === 'number' && data.maxLimit >= 1 ? data.maxLimit : MAX_ACCOUNTS_PER_PHONE;
+    const limit = resolvePhoneSlotMaxLimit(customMaxLimit, data.maxLimit);
 
     if (uids.includes(uid)) {
       return { usedSlots: uids.length, maxLimit: limit };
@@ -227,6 +240,9 @@ export async function claimPhoneSlot(
       accountUids: nextUids,
       updatedAt: nowIso,
     };
+    if (limit !== data.maxLimit) {
+      updatePayload.maxLimit = limit;
+    }
     if (releasedUids.includes(uid)) {
       updatePayload.manuallyReleasedUids = releasedUids.filter((id) => id !== uid);
     }
@@ -271,7 +287,8 @@ export async function switchPhoneSlot(
   uid: string,
   oldPhone: string | null | undefined,
   newPhone: string,
-  language: 'en' | 'bn' | string = 'en'
+  language: 'en' | 'bn' | string = 'en',
+  customMaxLimit?: number
 ): Promise<{ phoneHash: string; normalizedPhone: string }> {
   const validation = validateMobileNumber(newPhone, language);
   if (!validation.valid) {
@@ -282,12 +299,12 @@ export async function switchPhoneSlot(
   const newKey = validation.canonicalKey;
 
   if (oldKey && newKey && oldKey === newKey) {
-    const claimed = await claimPhoneSlot(uid, validation.normalized, language);
+    const claimed = await claimPhoneSlot(uid, validation.normalized, language, customMaxLimit);
     return { phoneHash: claimed.phoneHash, normalizedPhone: claimed.normalizedPhone };
   }
 
   // First claim the new phone slot (throws BEFORE releasing old slot if new phone is full/blocked)
-  const claimed = await claimPhoneSlot(uid, validation.normalized, language);
+  const claimed = await claimPhoneSlot(uid, validation.normalized, language, customMaxLimit);
 
   if (oldPhone) {
     await releasePhoneSlot(uid, oldPhone);
@@ -302,7 +319,8 @@ export async function switchPhoneSlot(
 export async function ensureExistingUserPhoneInRegistry(
   uid: string,
   rawPhone?: string | null,
-  isBanned?: boolean
+  isBanned?: boolean,
+  customMaxLimit?: number
 ): Promise<void> {
   if (isBanned) return;
   const phoneHash = await hashPhoneForRegistry(rawPhone);
@@ -317,7 +335,7 @@ export async function ensureExistingUserPhoneInRegistry(
         tx.set(regRef, {
           phoneHash,
           accountUids: [uid],
-          maxLimit: MAX_ACCOUNTS_PER_PHONE,
+          maxLimit: resolvePhoneSlotMaxLimit(customMaxLimit),
           isBlocked: false,
           manualBlock: false,
           bannedUids: [],
@@ -329,8 +347,7 @@ export async function ensureExistingUserPhoneInRegistry(
       const data = snap.data() as PhoneRegistryEntry;
       const uids = Array.isArray(data.accountUids) ? data.accountUids : [];
       const releasedUids = Array.isArray(data.manuallyReleasedUids) ? data.manuallyReleasedUids : [];
-      const limit =
-        typeof data.maxLimit === 'number' && data.maxLimit >= 1 ? data.maxLimit : MAX_ACCOUNTS_PER_PHONE;
+      const limit = resolvePhoneSlotMaxLimit(customMaxLimit, data.maxLimit);
       if (
         !uids.includes(uid) &&
         !releasedUids.includes(uid) &&
@@ -340,6 +357,7 @@ export async function ensureExistingUserPhoneInRegistry(
       ) {
         tx.update(regRef, {
           accountUids: [...uids, uid],
+          ...(limit !== data.maxLimit ? { maxLimit: limit } : {}),
           updatedAt: nowIso,
         });
       }
@@ -642,7 +660,8 @@ export async function adminSetPhoneManualBlock(
   blocked: boolean,
   reason: string,
   adminEmail: string,
-  displayPhone?: string
+  displayPhone?: string,
+  customMaxLimit?: number
 ): Promise<void> {
   const path = `phone_registry/${phoneHash}`;
   const cleanAdmin = (adminEmail || REGISTRY_SUPER_ADMIN_EMAIL).trim().slice(0, 150);
@@ -658,7 +677,7 @@ export async function adminSetPhoneManualBlock(
         tx.set(ref, {
           phoneHash,
           accountUids: [],
-          maxLimit: MAX_ACCOUNTS_PER_PHONE,
+          maxLimit: resolvePhoneSlotMaxLimit(customMaxLimit),
           isBlocked: blocked,
           manualBlock: blocked,
           blockedReason: blocked ? cleanReason || 'Blocked by administrator' : null,

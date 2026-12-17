@@ -182,7 +182,10 @@ export function NewChatModal({
     setSearching(true);
     const timer = setTimeout(async () => {
       try {
-        const matches = await searchDirectoryUsers(user.userId, trimmed);
+        const matches = await searchDirectoryUsers(user.userId, trimmed, {
+          allowUsernameSearch: features.allowUsernameSearch,
+          allowPhoneDiscovery: features.allowPhoneDiscovery,
+        });
         if (!cancelled) {
           setSearchResults(matches);
         }
@@ -195,7 +198,7 @@ export function NewChatModal({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [search, user, mode]);
+  }, [search, user, mode, features.allowUsernameSearch, features.allowPhoneDiscovery]);
 
   // Public groups search when on 'public_groups' tab
   useEffect(() => {
@@ -243,6 +246,8 @@ export function NewChatModal({
 
   const canChatDirectly = (partnerId: string): boolean => {
     const rel = friendshipByPartnerId.get(partnerId);
+    if (rel?.status === 'blocked') return false;
+    if (!features.requireFriendshipToChat) return true;
     if (rel) return rel.status === 'accepted';
     return existingDirectPartnerIds.has(partnerId);
   };
@@ -267,14 +272,14 @@ export function NewChatModal({
   };
 
   const handleSendFriendRequest = async (partner: UserProfile) => {
-    if (!user || busyActionId) return;
+    if (!user || busyActionId || !features.enableFriendsSystem) return;
     setBusyActionId(partner.userId);
     setActionFeedback(null);
     try {
-      await sendFriendRequest(user, partner, 'search');
+      await sendFriendRequest(user, partner, 'search', features.maxFriendRequestsPerDay);
       setActionFeedback(
         language === 'bn'
-          ? `${partner.displayName}-কে ফ্রেন্ড রিকোয়েস্ট পাঠানো হয়েছে। একসেপ্ট করলে চ্যাট শুরু হবে।`
+          ? `${partner.displayName}-কে ফ্রেন্ড রিকোয়েস্ট পাঠানো হয়েছে। একসেপ্ট করলে তালিকায়ে যুক্ত হবে।`
           : `Friend request sent to ${partner.displayName}.`
       );
     } catch (err) {
@@ -348,6 +353,16 @@ export function NewChatModal({
       return;
     }
 
+    const myGroupCount = existingChats.filter((c) => c.type === 'group').length;
+    if (features.maxGroupsPerUser > 0 && myGroupCount >= features.maxGroupsPerUser) {
+      setActionFeedback(
+        language === 'bn'
+          ? `একটি অ্যাকাউন্টে সর্বোচ্চ ${features.maxGroupsPerUser}টি গ্রুপে যুক্ত থাকা যাবে।`
+          : `Maximum ${features.maxGroupsPerUser} groups per account limit reached.`
+      );
+      return;
+    }
+
     setCreating(true);
     setActionFeedback(null);
     try {
@@ -357,6 +372,8 @@ export function NewChatModal({
         visibility: groupVisibility,
         joinPolicy,
         description: groupDesc,
+        maxGroupMembers: features.maxGroupMembers,
+        maxGroupsPerUser: features.maxGroupsPerUser,
       });
       onSelectChat(room);
       onClose();
@@ -376,11 +393,24 @@ export function NewChatModal({
       return;
     }
 
+    const myGroupCount = existingChats.filter((c) => c.type === 'group').length;
+    if (features.maxGroupsPerUser > 0 && myGroupCount >= features.maxGroupsPerUser) {
+      setActionFeedback(
+        language === 'bn'
+          ? `একটি অ্যাকাউন্টে সর্বোচ্চ ${features.maxGroupsPerUser}টি গ্রুপে যুক্ত থাকা যাবে।`
+          : `Maximum ${features.maxGroupsPerUser} groups per account limit reached.`
+      );
+      return;
+    }
+
     setBusyActionId(g.groupId);
     setActionFeedback(null);
     try {
       if (g.joinPolicy === 'direct') {
-        const room = await joinPublicGroupDirect(g.groupId, user);
+        const room = await joinPublicGroupDirect(g.groupId, user, {
+          maxGroupMembers: features.maxGroupMembers,
+          maxGroupsPerUser: features.maxGroupsPerUser,
+        });
         onSelectChat(room);
         onClose();
       } else {
@@ -964,6 +994,18 @@ export function NewChatModal({
                                 </button>
                               )}
                             </>
+                          )}
+                          {features.enableFriendsSystem && rel?.status !== 'accepted' && !existingDirectPartnerIds.has(u.userId) && (
+                            <button
+                              type="button"
+                              disabled={creating}
+                              onClick={() => handleStartDirectChat(u)}
+                              title={language === 'bn' ? 'মেসেজ পাঠান' : 'Message'}
+                              className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition"
+                            >
+                              <MessageSquare className="w-3 h-3" />
+                              <span>{language === 'bn' ? 'চ্যাট' : 'Chat'}</span>
+                            </button>
                           )}
                         </>
                       ) : !features.enableFriendsSystem ? null : isIncomingPending && rel ? (

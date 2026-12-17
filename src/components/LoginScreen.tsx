@@ -133,19 +133,22 @@ export function LoginScreen() {
     setInfoMessage(null);
 
     try {
-      setRememberDevicePending(rememberDevice);
+      setRememberDevicePending(
+        publicAuthFlags.allowQuickTapSavedAccounts !== false && rememberDevice
+      );
       if (authMode === 'email-signup') {
         if (!name.trim()) {
           setLocalError(language === 'bn' ? 'আপনার পুরো নাম লিখুন।' : 'Please enter your full name or nickname.');
           return;
         }
         const phoneCheck = validateMobileNumber(signupPhone, language);
+        const maxPhoneAccts = publicAuthFlags.maxAccountsPerPhone || 3;
         if (!phoneCheck.valid) {
           setLocalError(
             phoneCheck.error ||
               (language === 'bn'
-                ? 'সঠিক মোবাইল নম্বর দিন (একই নম্বরে সর্বোচ্চ ৩টি অ্যাকাউন্ট খোলা যাবে)।'
-                : 'Please enter a valid mobile number (max 3 accounts per number).')
+                ? `সঠিক মোবাইল নম্বর দিন (একই নম্বরে সর্বোচ্চ ${maxPhoneAccts}টি অ্যাকাউন্ট খোলা যাবে)।`
+                : `Please enter a valid mobile number (max ${maxPhoneAccts} accounts per number).`)
           );
           return;
         }
@@ -225,33 +228,35 @@ export function LoginScreen() {
   return (
     <div className="min-h-screen bg-slate-950 chat-canvas-pattern text-slate-100 flex flex-col items-center justify-between p-4 sm:p-6 relative safe-area-container">
       {/* Top Language Toggle */}
-      <div className="w-full max-w-5xl flex items-center justify-end pt-1">
-        <div className="inline-flex items-center gap-1 bg-slate-900 border border-slate-800 p-1 rounded-xl shadow-xs">
-          <Languages className="w-3.5 h-3.5 text-emerald-400 ml-1.5" />
-          <button
-            type="button"
-            onClick={() => setLanguage('en')}
-            className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
-              language === 'en'
-                ? 'bg-slate-800 text-white shadow-xs'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            English
-          </button>
-          <button
-            type="button"
-            onClick={() => setLanguage('bn')}
-            className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
-              language === 'bn'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            বাংলা
-          </button>
+      {publicAuthFlags.allowLanguageSwitching !== false && (
+        <div className="w-full max-w-5xl flex items-center justify-end pt-1">
+          <div className="inline-flex items-center gap-1 bg-slate-900 border border-slate-800 p-1 rounded-xl shadow-xs">
+            <Languages className="w-3.5 h-3.5 text-emerald-400 ml-1.5" />
+            <button
+              type="button"
+              onClick={() => setLanguage('en')}
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                language === 'en'
+                  ? 'bg-slate-800 text-white shadow-xs'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              English
+            </button>
+            <button
+              type="button"
+              onClick={() => setLanguage('bn')}
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                language === 'bn'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              বাংলা
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Balanced Desktop Split Welcome + Mobile Clean Centered Auth */}
       <div className="w-full max-w-5xl my-auto py-4 lg:py-8 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
@@ -371,7 +376,10 @@ export function LoginScreen() {
           )}
 
           {/* Quick-Tap Saved Accounts on This Device (Zero passwords stored) */}
-          {authMode === 'email-signin' && savedAccounts.length > 0 && !selectedSavedAccount && (
+          {publicAuthFlags.allowQuickTapSavedAccounts !== false &&
+            authMode === 'email-signin' &&
+            savedAccounts.length > 0 &&
+            !selectedSavedAccount && (
             <div className="mb-5 space-y-2">
               <div className="flex items-center justify-between text-xs text-slate-400 px-0.5">
                 <span className="font-semibold text-slate-300">
@@ -547,8 +555,8 @@ export function LoginScreen() {
                 </div>
                 <p className="text-[11px] text-slate-400 -mt-1.5">
                   {language === 'bn'
-                    ? 'একই মোবাইল নম্বরে সর্বোচ্চ ৩টি অ্যাকাউন্ট খোলা যাবে।'
-                    : 'Up to 3 accounts allowed per mobile number.'}
+                    ? `একই মোবাইল নম্বরে সর্বোচ্চ ${publicAuthFlags.maxAccountsPerPhone || 3}টি অ্যাকাউন্ট খোলা যাবে।`
+                    : `Up to ${publicAuthFlags.maxAccountsPerPhone || 3} accounts allowed per mobile number.`}
                 </p>
               </>
             )}
@@ -709,7 +717,7 @@ export function LoginScreen() {
             )}
 
             {/* Opt-in Remember Account Card (Passwordless Quick-Tap) */}
-            {!selectedSavedAccount && (
+            {publicAuthFlags.allowQuickTapSavedAccounts !== false && !selectedSavedAccount && (
               <label className="flex items-center gap-2.5 text-xs text-slate-400 cursor-pointer select-none pt-0.5">
                 <input
                   type="checkbox"
@@ -794,7 +802,9 @@ export function LoginScreen() {
                 onClick={() => {
                   setPassword('');
                   clearAuthError();
-                  setRememberDevicePending(rememberDevice);
+                  setRememberDevicePending(
+                    publicAuthFlags.allowQuickTapSavedAccounts !== false && rememberDevice
+                  );
                   signInWithGoogle();
                 }}
                 disabled={loading}
@@ -1211,7 +1221,9 @@ export function LoginScreen() {
                 if (!magicConfirmEmail.trim()) return;
                 setMagicConfirmBusy(true);
                 try {
-                  setRememberDevicePending(rememberDevice);
+                  setRememberDevicePending(
+                    publicAuthFlags.allowQuickTapSavedAccounts !== false && rememberDevice
+                  );
                   await completeMagicSignInLink(magicConfirmEmail.trim());
                 } finally {
                   setMagicConfirmBusy(false);

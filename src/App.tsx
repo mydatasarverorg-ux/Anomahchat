@@ -300,6 +300,7 @@ function AppLockGate() {
 function PhoneNumberGate() {
   const { user, savePhoneNumber, signOutUser } = useAuth();
   const { language } = useLanguage();
+  const { features } = usePlatform();
   const [phone, setPhone] = useState('');
   const [usernameInput, setUsernameInput] = useState(user?.username || '');
   const [saving, setSaving] = useState(false);
@@ -346,8 +347,8 @@ function PhoneNumberGate() {
           </h2>
           <p className="text-xs text-slate-400 leading-relaxed">
             {language === 'bn'
-              ? `আপনার অ্যাকাউন্ট পরিচিতি নিশ্চিত করতে এবং ভবিষ্যতে ইমেইল/অ্যাকাউন্ট রিকভারির (${SUPPORT_DESK_ADDRESS}) জন্য মোবাইল নম্বর যুক্ত করা বাধ্যতামূলক। একটি মোবাইল নম্বর দিয়ে সর্বোচ্চ ৩টি অ্যাকাউন্ট খোলা যাবে।`
-              : `A real mobile number is required for identity verification and recovery via ${SUPPORT_DESK_ADDRESS}. Maximum 3 accounts can share one mobile number.`}
+              ? `আপনার অ্যাকাউন্ট পরিচিতি নিশ্চিত করতে এবং ভবিষ্যতে ইমেইল/অ্যাকাউন্ট রিকভারির (${SUPPORT_DESK_ADDRESS}) জন্য মোবাইল নম্বর যুক্ত করা বাধ্যতামূলক। একটি মোবাইল নম্বর দিয়ে সর্বোচ্চ ${features.maxAccountsPerPhone}টি অ্যাকাউন্ট খোলা যাবে।`
+              : `A real mobile number is required for identity verification and recovery via ${SUPPORT_DESK_ADDRESS}. Maximum ${features.maxAccountsPerPhone} accounts can share one mobile number.`}
           </p>
         </div>
 
@@ -377,8 +378,8 @@ function PhoneNumberGate() {
             </div>
             <p className="text-[10px] text-slate-400">
               {language === 'bn'
-                ? 'একই মোবাইল নম্বরে সর্বোচ্চ ৩টি অ্যাকাউন্ট অনুমোদিত · ভুয়া/ডামি নম্বর নিষিদ্ধ।'
-                : 'Max 3 accounts per number · Dummy numbers are not permitted.'}
+                ? `একই মোবাইল নম্বরে সর্বোচ্চ ${features.maxAccountsPerPhone}টি অ্যাকাউন্ট অনুমোদিত · ভুয়া/ডামি নম্বর নিষিদ্ধ।`
+                : `Max ${features.maxAccountsPerPhone} accounts per number · Dummy numbers are not permitted.`}
             </p>
           </div>
 
@@ -419,6 +420,132 @@ function PhoneNumberGate() {
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>{language === 'bn' ? 'অন্য অ্যাকাউন্ট দিয়ে ঢুকুন (লগআউট)' : 'Sign out'}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ForceAppLockPinGate() {
+  const { user, setAppLockPin, signOutUser } = useAuth();
+  const { language } = useLanguage();
+  const [pin, setPin] = useState('');
+  const [confirmPin, setConfirmPin] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSavePin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
+    if (!/^\d{4,6}$/.test(pin)) {
+      setError(
+        language === 'bn'
+          ? 'অবশ্যই ৪ থেকে ৬ ডিজিটের সংখ্যা দিন।'
+          : 'Please enter a valid 4 to 6 digit numeric PIN.'
+      );
+      return;
+    }
+    if (pin !== confirmPin) {
+      setError(
+        language === 'bn'
+          ? 'দুইবার দেওয়া পিন মেলেনি। আবার পরীক্ষা করুন।'
+          : 'PINs do not match. Please verify.'
+      );
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await setAppLockPin(pin);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : language === 'bn'
+          ? 'অ্যাপ-লক পিন সংরক্ষণ করা যায়নি।'
+          : 'Failed to save App-Lock PIN.'
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4 safe-area-container">
+      <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-7 shadow-2xl space-y-5">
+        <div className="text-center space-y-2">
+          <div className="mx-auto w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+            <KeyRound className="w-7 h-7" />
+          </div>
+          <h2 className="text-lg font-bold text-white">
+            {language === 'bn' ? 'বাধ্যতামূলক অ্যাপ-লক পিন সেট করুন' : 'App-Lock PIN Required'}
+          </h2>
+          <p className="text-xs text-slate-400 leading-relaxed">
+            {language === 'bn'
+              ? `${user?.displayName || 'ব্যবহারকারী'}, নিরাপত্তা নীতির কারণে চ্যাটে প্রবেশের আগে ৪-৬ ডিজিটের একটি অ্যাপ-লক পিন সেট করা বাধ্যতামূলক।`
+              : `Security policy requires setting a 4-6 digit Quick App-Lock PIN before entering chats${user?.displayName ? `, ${user.displayName}` : ''}.`}
+          </p>
+        </div>
+
+        {error && (
+          <div className="p-2.5 bg-rose-950/60 border border-rose-500/40 rounded-xl text-xs text-rose-200 text-center">
+            {error}
+          </div>
+        )}
+
+        <form onSubmit={handleSavePin} className="space-y-3.5">
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-slate-300 block">
+              {language === 'bn' ? 'নতুন অ্যাপ-লক পিন (৪-৬ সংখ্যা)' : 'New App-Lock PIN (4-6 digits)'}
+            </label>
+            <input
+              type="password"
+              inputMode="numeric"
+              autoFocus
+              required
+              maxLength={6}
+              value={pin}
+              onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="••••"
+              className="w-full px-4 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-center text-base font-mono tracking-[0.5em] text-white focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-slate-300 block">
+              {language === 'bn' ? 'পিন নিশ্চিত করুন' : 'Confirm PIN'}
+            </label>
+            <input
+              type="password"
+              inputMode="numeric"
+              required
+              maxLength={6}
+              value={confirmPin}
+              onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="••••"
+              className="w-full px-4 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-center text-base font-mono tracking-[0.5em] text-white focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={saving || pin.length < 4 || confirmPin.length < 4}
+            className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-2 shadow"
+          >
+            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
+            <span>{language === 'bn' ? 'পিন সংরক্ষণ করে এগিয়ে যান' : 'Save PIN & Continue'}</span>
+          </button>
+        </form>
+
+        <div className="text-center pt-1">
+          <button
+            type="button"
+            onClick={signOutUser}
+            className="text-xs text-slate-400 hover:text-rose-400 inline-flex items-center gap-1.5 cursor-pointer transition"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>{language === 'bn' ? 'লগআউট করুন' : 'Sign out'}</span>
           </button>
         </div>
       </div>
@@ -1897,8 +2024,16 @@ function MainContent() {
         currentDeviceSession.status === 'rejected')
   );
   const isDeviceApproved = currentDeviceSession?.status === 'active';
+  const requiresPinSetup = Boolean(user && features.forceAppLockPin && !user.hasAppLockPin);
   const isDashboardActive = Boolean(
-    user && !user.isBanned && !isAppLocked && isDeviceApproved && user.phoneNumber?.trim()
+    user &&
+      !user.isBanned &&
+      !isUnderMaintenance &&
+      !isApkTooOld &&
+      !isAppLocked &&
+      isDeviceApproved &&
+      user.phoneNumber?.trim() &&
+      !requiresPinSetup
   );
 
   // Capture ?chat= / ?group= deep-link even if user passes through Login / AppLock / PhoneGate first
@@ -2096,6 +2231,8 @@ function MainContent() {
         </div>
       ) : !user.phoneNumber?.trim() ? (
         <PhoneNumberGate />
+      ) : requiresPinSetup ? (
+        <ForceAppLockPinGate />
       ) : (
         <ChatDashboard key={user.userId} user={user} />
       )}

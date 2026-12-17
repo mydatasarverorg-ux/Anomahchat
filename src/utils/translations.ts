@@ -28,7 +28,7 @@ export const translations = {
     participantCount: '{count} participant(s) selected',
 
     // App Banners
-    gracePeriodTitle: '15-Day Grace Period',
+    gracePeriodTitle: 'Account Recovery Grace Period',
     gracePeriodBanner: 'Your account is scheduled for deletion ({days} days remaining). Would you like to recover and keep it active?',
     recoverAccountBtn: 'Yes, Recover Account',
     logoutBtn: 'Logout',
@@ -134,14 +134,14 @@ export const translations = {
     currentLanguageBadge: 'Active',
 
     // Account Deletion Tab
-    dangerZoneTitle: 'Account Deletion & 15-Day Grace Period',
-    dangerZoneP1: 'You can request to delete your account. For your security and peace of mind, your account will be placed into a 15-day grace period instead of being instantly wiped.',
+    dangerZoneTitle: 'Account Deletion & {days}-Day Grace Period',
+    dangerZoneP1: 'You can request to delete your account. For your security and peace of mind, your account will be placed into a {days}-day grace period instead of being instantly wiped.',
     dangerZoneL1: 'Your profile will be temporarily deactivated immediately.',
-    dangerZoneL2: 'If you log back in within 15 days, you can click "Recover Account" to restore all your chats and data.',
-    dangerZoneL3: 'After 15 days expire, your account and all associated cloud messages are permanently deleted.',
+    dangerZoneL2: 'If you log back in within {days} days, you can click "Recover Account" to restore all your chats and data.',
+    dangerZoneL3: 'After {days} days expire, your account and all associated cloud messages are permanently deleted.',
     scheduleDeletionBtn: 'Schedule Account Deletion',
     confirmDeleteModalTitle: 'Are you sure?',
-    confirmDeleteModalDesc: 'Your account will be placed in a 15-day deletion schedule. Type DELETE below to confirm:',
+    confirmDeleteModalDesc: 'Your account will be placed in a {days}-day deletion schedule. Type DELETE below to confirm:',
     typeDeletePlaceholder: 'Type DELETE',
     confirmDeleteErrorText: 'Please type "DELETE" exactly to confirm.',
     scheduleDeleteSuccess: 'Account scheduled for deletion.',
@@ -527,7 +527,7 @@ export const translations = {
     participantCount: '{count} জন সদস্য নির্বাচিত',
 
     // App Banners
-    gracePeriodTitle: '১৫ দিনের গ্রেস পিরিয়ড',
+    gracePeriodTitle: 'রিকভারি গ্রেস পিরিয়ড',
     gracePeriodBanner: 'আপনার অ্যাকাউন্টটি ডিলিটের শিডিউলে রয়েছে (বাকি আর {days} দিন)। আপনি কি অ্যাকাউন্টটি রিকভার করে সচল রাখতে চান?',
     recoverAccountBtn: 'হ্যাঁ, রিকভার করুন',
     logoutBtn: 'লগআউট',
@@ -633,14 +633,14 @@ export const translations = {
     currentLanguageBadge: 'সক্রিয়',
 
     // Account Deletion Tab
-    dangerZoneTitle: 'অ্যাকাউন্ট ডিলিট ও ১৫ দিনের রিকভারি সুরক্ষা',
-    dangerZoneP1: 'আপনি চাইলে আপনার অ্যাকাউন্টটি সম্পূর্ণরূপে মুছে ফেলতে পারেন। তবে নিরাপত্তার স্বার্থে আপনার অ্যাকাউন্টটি সরাসরি মুছে ফেলার পরিবর্তে ১৫ দিনের গ্রেস পিরিয়ডে রাখা হবে।',
+    dangerZoneTitle: 'অ্যাকাউন্ট ডিলিট ও {days} দিনের রিকভারি সুরক্ষা',
+    dangerZoneP1: 'আপনি চাইলে আপনার অ্যাকাউন্টটি সম্পূর্ণরূপে মুছে ফেলতে পারেন। তবে নিরাপত্তার স্বার্থে আপনার অ্যাকাউন্টটি সরাসরি মুছে ফেলার পরিবর্তে {days} দিনের গ্রেস পিরিয়ডে রাখা হবে।',
     dangerZoneL1: 'আবেদন করার সাথে সাথে আপনার অ্যাকাউন্টটি নিষ্ক্রিয় হয়ে যাবে।',
-    dangerZoneL2: 'আগামী ১৫ দিনের মধ্যে যেকোনো সময় আবার লগইন করলে "রিকভার করুন" বাটনে ক্লিক করে পুরো ডাটা সহ অ্যাকাউন্ট পুনরায় সক্রিয় করতে পারবেন।',
-    dangerZoneL3: '১৫ দিন অতিক্রম হয়ে গেলে আপনার অ্যাকাউন্ট ও সব চ্যাট ক্লাউড থেকে চিরতরে মুছে যাবে।',
+    dangerZoneL2: 'আগামী {days} দিনের মধ্যে যেকোনো সময় আবার লগইন করলে "রিকভার করুন" বাটনে ক্লিক করে পুরো ডাটা সহ অ্যাকাউন্ট পুনরায় সক্রিয় করতে পারবেন।',
+    dangerZoneL3: '{days} দিন অতিক্রম হয়ে গেলে আপনার অ্যাকাউন্ট ও সব চ্যাট ক্লাউড থেকে চিরতরে মুছে যাবে।',
     scheduleDeletionBtn: 'অ্যাকাউন্ট ডিলিটের জন্য শিডিউল করুন',
     confirmDeleteModalTitle: 'আপনি কি নিশ্চিত?',
-    confirmDeleteModalDesc: 'অ্যাকাউন্টটি ১৫ দিনের ডিলিট শিডিউলে পাঠানো হবে। নিশ্চিত করতে নিচে DELETE লিখুন:',
+    confirmDeleteModalDesc: 'অ্যাকাউন্টটি {days} দিনের ডিলিট শিডিউলে পাঠানো হবে। নিশ্চিত করতে নিচে DELETE লিখুন:',
     typeDeletePlaceholder: 'DELETE লিখুন',
     confirmDeleteErrorText: 'নিশ্চিত করতে "DELETE" শব্দটি সঠিকভাবে লিখুন।',
     scheduleDeleteSuccess: 'অ্যাকাউন্টটি ডিলিট শিডিউলে পাঠানো হয়েছে।',

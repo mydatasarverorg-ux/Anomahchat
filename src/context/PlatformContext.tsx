@@ -58,6 +58,15 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         enableGoogleSignIn: publicAuthFlags.enableGoogleSignIn !== false,
         enableEmailPasswordSignIn: publicAuthFlags.enableEmailPasswordSignIn !== false,
         enablePwaInstallPrompt: publicAuthFlags.enablePwaInstallPrompt !== false,
+        allowQuickTapSavedAccounts: publicAuthFlags.allowQuickTapSavedAccounts !== false,
+        maxAccountsPerPhone:
+          typeof publicAuthFlags.maxAccountsPerPhone === 'number'
+            ? publicAuthFlags.maxAccountsPerPhone
+            : DEFAULT_PLATFORM_FEATURE_CONFIG.maxAccountsPerPhone,
+        allowLanguageSwitching: publicAuthFlags.allowLanguageSwitching !== false,
+        defaultTheme:
+          publicAuthFlags.defaultTheme || DEFAULT_PLATFORM_FEATURE_CONFIG.defaultTheme,
+        allowPinDeviceApproval: publicAuthFlags.allowPinDeviceApproval !== false,
         maintenanceMode: publicAuthFlags.maintenanceMode === true,
         maintenanceMessageEn:
           publicAuthFlags.maintenanceMessageEn ||
@@ -91,6 +100,11 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     publicAuthFlags.enableGoogleSignIn,
     publicAuthFlags.enableEmailPasswordSignIn,
     publicAuthFlags.enablePwaInstallPrompt,
+    publicAuthFlags.allowQuickTapSavedAccounts,
+    publicAuthFlags.maxAccountsPerPhone,
+    publicAuthFlags.allowLanguageSwitching,
+    publicAuthFlags.defaultTheme,
+    publicAuthFlags.allowPinDeviceApproval,
     publicAuthFlags.maintenanceMode,
     publicAuthFlags.maintenanceMessageEn,
     publicAuthFlags.maintenanceMessageBn,
@@ -127,9 +141,14 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     };
 
     if (!features.allowThemeSwitching) {
+      const forcedTheme = features.defaultTheme || 'deep-slate';
       syncBaseAttribute(
-        theme,
-        theme === 'minimal-light' ? '#f8fafc' : theme === 'telegram-blue' ? '#0e1621' : '#0b1120'
+        forcedTheme,
+        forcedTheme === 'minimal-light'
+          ? '#f8fafc'
+          : forcedTheme === 'telegram-blue'
+          ? '#0e1621'
+          : '#0b1120'
       );
       applyCustomChatThemeOverlay(null, null, 0);
       return;
@@ -167,6 +186,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     user?.customWallpaperFit,
     activeCustomThemes,
     features.allowThemeSwitching,
+    features.defaultTheme,
   ]);
 
   const value = useMemo(

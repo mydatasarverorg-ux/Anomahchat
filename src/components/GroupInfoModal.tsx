@@ -305,7 +305,7 @@ export const GroupInfoModal: React.FC<GroupInfoModalProps> = ({
     setSubmitting(true);
     setActionError(null);
     try {
-      await addGroupMembers(chat.id, usersToAdd, currentUser.displayName);
+      await addGroupMembers(chat.id, usersToAdd, currentUser.displayName, features.maxGroupMembers);
       setShowAddMembers(false);
       setSelectedUsersMap({});
       setUserSearchQuery('');
@@ -660,7 +660,12 @@ export const GroupInfoModal: React.FC<GroupInfoModalProps> = ({
                             setBusyReqId(req.userId);
                             setActionError(null);
                             try {
-                              await approveGroupJoinRequest(chat.id, req, currentUser.displayName);
+                              await approveGroupJoinRequest(
+                                chat.id,
+                                req,
+                                currentUser.displayName,
+                                features.maxGroupMembers
+                              );
                             } catch (err) {
                               setActionError(getErrorText(err, 'Failed to approve join request.', 'জয়েন রিকোয়েস্ট অনুমোদন করা যায়নি।'));
                             } finally {

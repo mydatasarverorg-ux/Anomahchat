@@ -55,6 +55,11 @@ export interface PublicAuthFlags {
   enableGoogleSignIn?: boolean;
   enableEmailPasswordSignIn?: boolean;
   enablePwaInstallPrompt?: boolean;
+  allowQuickTapSavedAccounts?: boolean;
+  maxAccountsPerPhone?: number;
+  allowLanguageSwitching?: boolean;
+  defaultTheme?: ThemeMode;
+  allowPinDeviceApproval?: boolean;
   maintenanceMode?: boolean;
   maintenanceMessageEn?: string;
   maintenanceMessageBn?: string;

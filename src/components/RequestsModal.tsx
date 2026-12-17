@@ -34,7 +34,7 @@ interface RequestsModalProps {
   onClose: () => void;
   onOpenChatWithFriend: (friend: UserProfile, callType?: 'audio' | 'video') => void;
   onOpenQrScanner?: () => void;
-  onOpenFindFriends?: () => void;
+  onOpenNewChat?: () => void;
 }
 
 function getOtherPartyProfile(f: Friendship, myUid: string): UserProfile {
@@ -60,7 +60,7 @@ export function RequestsModal({
   onOpenChatWithFriend,
   onOpenQrScanner,
   onOpenNewChat,
-}: RequestsModalProps & { onOpenNewChat?: () => void }) {
+}: RequestsModalProps) {
   const { language } = useLanguage();
   const { features } = usePlatform();
   const [busyId, setBusyId] = useState<string | null>(null);

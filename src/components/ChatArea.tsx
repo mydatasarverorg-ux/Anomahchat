@@ -157,9 +157,14 @@ export function ChatArea({
       ? friendships.find((f) => f.userIds.includes(partnerId))
       : undefined;
   const isDmBlocked = Boolean(dmFriendship?.status === 'blocked');
-  const isDmUnfriended = Boolean(dmFriendship && dmFriendship.status !== 'accepted');
+  const isDmUnfriended = Boolean(
+    chat.type === 'direct' &&
+      !isDmBlocked &&
+      features.requireFriendshipToChat &&
+      (!dmFriendship || dmFriendship.status !== 'accepted')
+  );
   const isInteractionBlocked =
-    isPartnerSuspended || isPartnerDeleted || isCurrentUserSuspended || isDmUnfriended;
+    isPartnerSuspended || isPartnerDeleted || isCurrentUserSuspended || isDmBlocked || isDmUnfriended;
 
   const voice = useVoiceRecorder({
     chatId: chat.id,

@@ -16,6 +16,7 @@ import {
   unblockUser,
 } from '../services/chatService';
 import { useLanguage } from '../context/LanguageContext';
+import { usePlatform } from '../context/PlatformContext';
 import { useModalHistory } from '../hooks/useModalHistory';
 import type { DeepLinkTarget } from '../utils/accountShortcut';
 import type {
@@ -61,6 +62,7 @@ export function ConnectPreviewModal({
   onOpenShareSelf,
 }: ConnectPreviewModalProps) {
   const { language } = useLanguage();
+  const { features } = usePlatform();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -126,9 +128,10 @@ export function ConnectPreviewModal({
           if (cancelled) return;
           setFriendshipState(existingRel);
 
-          // QR scan auto-send Friend Request (only if not banned, not blocked, not already friends or pending)
+          // QR scan auto-send Friend Request (only if Friends system is enabled and not banned/blocked/already connected)
           if (
             target.isQr &&
+            features.enableFriendsSystem &&
             !found.isBanned &&
             (!existingRel || existingRel.status === 'declined') &&
             !autoTriggeredRef.current
@@ -138,7 +141,8 @@ export function ConnectPreviewModal({
               const sent = await sendFriendRequest(
                 currentUser,
                 directoryUserToUserProfile(found),
-                'qr'
+                'qr',
+                features.maxFriendRequestsPerDay
               );
               if (!cancelled) {
                 setFriendshipState(sent);
@@ -214,22 +218,24 @@ export function ConnectPreviewModal({
     : false;
 
   const canOpenChat = Boolean(
-    friendshipState?.status === 'accepted' ||
-      (existingDmRoom &&
-        friendshipState?.status !== 'blocked' &&
-        friendshipState?.status !== 'declined' &&
-        friendshipState?.status !== 'pending')
+    friendshipState?.status !== 'blocked' &&
+      (!features.requireFriendshipToChat ||
+        friendshipState?.status === 'accepted' ||
+        (existingDmRoom &&
+          friendshipState?.status !== 'declined' &&
+          friendshipState?.status !== 'pending'))
   );
 
   const handleSendFriendRequest = async () => {
-    if (!partnerProfile || busy) return;
+    if (!partnerProfile || busy || !features.enableFriendsSystem) return;
     setBusy(true);
     setErrorMsg(null);
     try {
       const res = await sendFriendRequest(
         currentUser,
         partnerProfile,
-        target.isQr ? 'qr' : 'link'
+        target.isQr ? 'qr' : 'link',
+        features.maxFriendRequestsPerDay
       );
       setFriendshipState(res);
     } catch (err) {
@@ -272,10 +278,30 @@ export function ConnectPreviewModal({
 
   const handleJoinDirectGroup = async () => {
     if (!publicGroup || busy) return;
+    if (!features.allowPublicGroups) {
+      setErrorMsg(
+        language === 'bn'
+          ? 'পাবলিক গ্রুপে যোগ দেওয়া সাময়িকভাবে বন্ধ রয়েছে।'
+          : 'Joining public groups is currently disabled.'
+      );
+      return;
+    }
+    const myGroupCount = existingChats.filter((c) => c.type === 'group').length;
+    if (features.maxGroupsPerUser > 0 && myGroupCount >= features.maxGroupsPerUser) {
+      setErrorMsg(
+        language === 'bn'
+          ? `একটি অ্যাকাউন্টে সর্বোচ্চ ${features.maxGroupsPerUser}টি গ্রুপে যুক্ত থাকা যাবে।`
+          : `Maximum ${features.maxGroupsPerUser} groups per account limit reached.`
+      );
+      return;
+    }
     setBusy(true);
     setErrorMsg(null);
     try {
-      const room = await joinPublicGroupDirect(publicGroup.groupId, currentUser);
+      const room = await joinPublicGroupDirect(publicGroup.groupId, currentUser, {
+        maxGroupMembers: features.maxGroupMembers,
+        maxGroupsPerUser: features.maxGroupsPerUser,
+      });
       onOpenChat(room);
       onClose();
     } catch (err) {
@@ -293,6 +319,23 @@ export function ConnectPreviewModal({
 
   const handleRequestApprovalGroup = async () => {
     if (!publicGroup || busy) return;
+    if (!features.allowPublicGroups || !features.allowGroupJoinRequests) {
+      setErrorMsg(
+        language === 'bn'
+          ? 'গ্রুপ জয়েন রিকোয়েস্ট বর্তমানে বন্ধ রয়েছে।'
+          : 'Group join requests are currently disabled.'
+      );
+      return;
+    }
+    const myGroupCount = existingChats.filter((c) => c.type === 'group').length;
+    if (features.maxGroupsPerUser > 0 && myGroupCount >= features.maxGroupsPerUser) {
+      setErrorMsg(
+        language === 'bn'
+          ? `একটি অ্যাকাউন্টে সর্বোচ্চ ${features.maxGroupsPerUser}টি গ্রুপে যুক্ত থাকা যাবে।`
+          : `Maximum ${features.maxGroupsPerUser} groups per account limit reached.`
+      );
+      return;
+    }
     setBusy(true);
     setErrorMsg(null);
     try {
@@ -505,7 +548,7 @@ export function ConnectPreviewModal({
                   </button>
                 </div>
               )
-            ) : (
+            ) : features.enableFriendsSystem ? (
               <button
                 type="button"
                 disabled={busy}
@@ -515,6 +558,12 @@ export function ConnectPreviewModal({
                 {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}
                 <span>{language === 'bn' ? 'ফ্রেন্ড রিকোয়েস্ট পাঠান' : 'Send Friend Request'}</span>
               </button>
+            ) : (
+              <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-400">
+                {language === 'bn'
+                  ? 'ফ্রেন্ড রিকোয়েস্ট সিস্টেম বর্তমানে বন্ধ রয়েছে।'
+                  : 'Friend requests are currently disabled.'}
+              </div>
             )}
           </div>
         ) : publicGroup ? (

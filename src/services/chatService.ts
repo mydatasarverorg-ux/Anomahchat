@@ -420,8 +420,14 @@ export async function getAllUsers(currentUserId: string): Promise<UserProfile[]>
 // Search-first privacy-safe discovery by @username, exact mobile hash, personal link, or name
 export async function searchDirectoryUsers(
   currentUserId: string,
-  rawQuery: string
+  rawQuery: string,
+  options?: {
+    allowUsernameSearch?: boolean;
+    allowPhoneDiscovery?: boolean;
+  }
 ): Promise<UserProfile[]> {
+  const allowUsernameSearch = options?.allowUsernameSearch !== false;
+  const allowPhoneDiscovery = options?.allowPhoneDiscovery !== false;
   const extractedLinkTarget = extractChatTargetFromInput(rawQuery);
   const trimmed = (extractedLinkTarget || rawQuery).trim();
   if (trimmed.length < 2) return [];
@@ -452,6 +458,9 @@ export async function searchDirectoryUsers(
     const digitsOnly = trimmed.replace(/\D/g, '');
     const looksLikePhone = !/[a-zA-Z@]/.test(trimmed) && digitsOnly.length >= 7;
     if (looksLikePhone) {
+      if (!allowPhoneDiscovery) {
+        return [];
+      }
       const phoneHash = await hashPhoneForDirectory(trimmed);
       if (phoneHash) {
         const qPhone = query(
@@ -463,6 +472,10 @@ export async function searchDirectoryUsers(
         snapPhone.forEach((d) => addResult(d.data() as DirectoryUser));
       }
       return Array.from(resultsMap.values());
+    }
+
+    if (!allowUsernameSearch) {
+      return [];
     }
 
     // 3. Exact @username lookup (works with single-field index)
@@ -594,19 +607,46 @@ export async function createGroupChat(
     visibility?: GroupVisibility;
     joinPolicy?: GroupJoinPolicy;
     description?: string;
+    maxGroupMembers?: number;
+    maxGroupsPerUser?: number;
   }
 ): Promise<ChatRoom> {
   const path = 'chats';
-  try {
-    const dedupMap = new Map<string, UserProfile>();
-    dedupMap.set(currentUser.userId, currentUser);
-    selectedMembers.forEach((m) => {
-      if (m.userId && m.userId !== currentUser.userId) {
-        dedupMap.set(m.userId, m);
+  const maxGroupsCap = options?.maxGroupsPerUser ?? 0;
+  if (maxGroupsCap > 0) {
+    const userChatsSnap = await getDocs(
+      query(
+        collection(db, 'chats'),
+        where('participantIds', 'array-contains', currentUser.userId),
+        limit(150)
+      )
+    );
+    let currentGroupCount = 0;
+    userChatsSnap.forEach((d) => {
+      if ((d.data() as ChatRoom).type === 'group') {
+        currentGroupCount += 1;
       }
     });
-    const allMembers = Array.from(dedupMap.values());
-    const participantIds = allMembers.map((m) => m.userId);
+    if (currentGroupCount >= maxGroupsCap) {
+      throw new Error(`Maximum ${maxGroupsCap} groups per account limit reached.`);
+    }
+  }
+
+  const dedupMap = new Map<string, UserProfile>();
+  dedupMap.set(currentUser.userId, currentUser);
+  selectedMembers.forEach((m) => {
+    if (m.userId && m.userId !== currentUser.userId) {
+      dedupMap.set(m.userId, m);
+    }
+  });
+  const allMembers = Array.from(dedupMap.values());
+  const participantIds = allMembers.map((m) => m.userId);
+  const memberCap = Math.min(500, Math.max(2, options?.maxGroupMembers ?? 500));
+  if (participantIds.length > memberCap) {
+    throw new Error(`Maximum ${memberCap} members allowed per group.`);
+  }
+
+  try {
     const chatId = `group_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const nowIso = new Date().toISOString();
     const cleanName = groupName.trim().slice(0, 100);
@@ -660,7 +700,7 @@ export async function createGroupChat(
         creatorId: currentUser.userId,
         adminIds: [currentUser.userId],
         joinPolicy: joinPolicy === 'approval' ? 'approval' : 'direct',
-        memberCount: Math.max(1, Math.min(100, participantIds.length)),
+        memberCount: Math.max(1, Math.min(500, participantIds.length)),
         status: 'active',
         createdAt: nowIso,
         updatedAt: nowIso,
@@ -1114,9 +1154,11 @@ export async function deleteChatRoom(chatId: string, currentUserId: string) {
 export async function addGroupMembers(
   chatId: string,
   newMembers: UserProfile[],
-  addedByName: string
+  addedByName: string,
+  maxGroupMembers = 500
 ): Promise<void> {
   const path = `chats/${chatId}`;
+  const memberCap = Math.min(500, Math.max(2, maxGroupMembers));
   try {
     const chatRef = doc(db, 'chats', chatId);
     const snap = await getDoc(chatRef);
@@ -1138,6 +1180,9 @@ export async function addGroupMembers(
     });
 
     const nextIds = Array.from(currentIds);
+    if (nextIds.length > memberCap) {
+      throw new Error(`Maximum ${memberCap} members allowed per group.`);
+    }
     const nextBanned = (data.bannedUserIds || []).filter((id) => !addedSet.has(id));
     const nowIso = new Date().toISOString();
     const addedNames = newMembers.map((m) => m.displayName).join(', ');
@@ -1156,11 +1201,14 @@ export async function addGroupMembers(
 
     if (data.visibility === 'public') {
       await updateDoc(doc(db, 'public_groups', chatId), {
-        memberCount: Math.max(1, Math.min(100, nextIds.length)),
+        memberCount: Math.max(1, Math.min(500, nextIds.length)),
         updatedAt: nowIso,
       }).catch(() => {});
     }
   } catch (error) {
+    if (error instanceof Error && error.message.includes('members allowed per group')) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.WRITE, path);
     throw error;
   }
@@ -1206,7 +1254,7 @@ export async function removeGroupMember(
 
     if (data.visibility === 'public') {
       await updateDoc(doc(db, 'public_groups', chatId), {
-        memberCount: Math.max(1, Math.min(100, remainingIds.length)),
+        memberCount: Math.max(1, Math.min(500, remainingIds.length)),
         adminIds: remainingAdmins.length > 0 ? remainingAdmins : [data.creatorId || remainingIds[0]].filter(Boolean),
         updatedAt: nowIso,
       }).catch(() => {});
@@ -1320,7 +1368,7 @@ export async function leaveGroupChat(
 
     if (data.visibility === 'public') {
       await updateDoc(doc(db, 'public_groups', chatId), {
-        memberCount: Math.max(1, Math.min(100, remainingIds.length)),
+        memberCount: Math.max(1, Math.min(500, remainingIds.length)),
         adminIds: remainingAdmins,
         updatedAt: nowIso,
       }).catch(() => {});
@@ -1639,11 +1687,15 @@ export async function verifyAppLockPin(
   };
 }
 
-// 15-Day Account Deletion Schedule
-export async function scheduleAccountDeletion(userId: string): Promise<void> {
+// Configurable Account Deletion Schedule (default 15 days)
+export async function scheduleAccountDeletion(
+  userId: string,
+  graceDays = 15
+): Promise<void> {
+  const safeDays = Math.min(30, Math.max(0, Math.round(graceDays)));
   const userRef = doc(db, 'users', userId);
   const now = new Date();
-  const deleteDate = new Date(now.getTime() + 15 * 24 * 60 * 60 * 1000);
+  const deleteDate = new Date(now.getTime() + safeDays * 24 * 60 * 60 * 1000);
 
   await updateDoc(userRef, {
     status: 'scheduled_for_deletion',
@@ -1794,7 +1846,8 @@ export async function getFriendshipBetween(uidA: string, uidB: string): Promise<
 export async function sendFriendRequest(
   currentUser: UserProfile,
   partner: Pick<UserProfile, 'userId' | 'displayName' | 'photoURL' | 'username' | 'isBanned'>,
-  source: 'search' | 'qr' | 'link' = 'search'
+  source: 'search' | 'qr' | 'link' = 'search',
+  maxRequestsPerDay?: number
 ): Promise<Friendship> {
   if (currentUser.userId === partner.userId) {
     throw new Error('Cannot send friend request to yourself.');
@@ -1807,6 +1860,30 @@ export async function sendFriendRequest(
   const path = `friendships/${pairId}`;
   const ref = doc(db, 'friendships', pairId);
   const nowIso = new Date().toISOString();
+
+  const enforceDailyQuota = async () => {
+    if (!maxRequestsPerDay || maxRequestsPerDay <= 0) return;
+    const snapAll = await getDocs(
+      query(
+        collection(db, 'friendships'),
+        where('userIds', 'array-contains', currentUser.userId),
+        limit(200)
+      )
+    );
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    let sentLast24h = 0;
+    snapAll.forEach((docItem) => {
+      const f = docItem.data() as Friendship;
+      if (f.requesterId !== currentUser.userId) return;
+      const ts = new Date(f.updatedAt || f.createdAt).getTime();
+      if (Number.isFinite(ts) && ts >= cutoff) {
+        sentLast24h += 1;
+      }
+    });
+    if (sentLast24h >= maxRequestsPerDay) {
+      throw new Error(`Daily friend request limit (${maxRequestsPerDay}) reached. Please try again later.`);
+    }
+  };
 
   try {
     const existingSnap = await getDoc(ref);
@@ -1822,6 +1899,7 @@ export async function sendFriendRequest(
       if (existing.status === 'accepted' || existing.status === 'pending') {
         return existing;
       }
+      await enforceDailyQuota();
       // status === 'declined': resend fresh request
       await updateDoc(ref, {
         requesterId: currentUser.userId,
@@ -1844,6 +1922,7 @@ export async function sendFriendRequest(
       };
     }
 
+    await enforceDailyQuota();
     const sortedIds = [currentUser.userId, partner.userId].sort();
     const payload: Friendship = {
       id: pairId,
@@ -1862,6 +1941,14 @@ export async function sendFriendRequest(
     await setDoc(ref, payload);
     return payload;
   } catch (error) {
+    if (
+      error instanceof Error &&
+      (error.message.includes('Daily friend request limit') ||
+        error.message.includes('blocked') ||
+        error.message.includes('Cannot send friend request'))
+    ) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.WRITE, path);
     throw error;
   }
@@ -2017,8 +2104,38 @@ export async function getPublicGroupSummary(groupId: string): Promise<PublicGrou
   }
 }
 
-export async function joinPublicGroupDirect(groupId: string, user: UserProfile): Promise<ChatRoom> {
+export async function joinPublicGroupDirect(
+  groupId: string,
+  user: UserProfile,
+  options?: {
+    maxGroupMembers?: number;
+    maxGroupsPerUser?: number;
+  }
+): Promise<ChatRoom> {
   const path = `chats/${groupId}`;
+  const memberCap = Math.min(500, Math.max(2, options?.maxGroupMembers ?? 500));
+  const maxGroupsCap = options?.maxGroupsPerUser ?? 0;
+
+  if (maxGroupsCap > 0) {
+    const userChatsSnap = await getDocs(
+      query(
+        collection(db, 'chats'),
+        where('participantIds', 'array-contains', user.userId),
+        limit(150)
+      )
+    );
+    let currentGroupCount = 0;
+    let alreadyInGroup = false;
+    userChatsSnap.forEach((d) => {
+      const chatData = d.data() as ChatRoom;
+      if (d.id === groupId) alreadyInGroup = true;
+      if (chatData.type === 'group') currentGroupCount += 1;
+    });
+    if (!alreadyInGroup && currentGroupCount >= maxGroupsCap) {
+      throw new Error(`Maximum ${maxGroupsCap} groups per account limit reached.`);
+    }
+  }
+
   try {
     const pubRef = doc(db, 'public_groups', groupId);
     const pubSnap = await getDoc(pubRef);
@@ -2031,6 +2148,9 @@ export async function joinPublicGroupDirect(groupId: string, user: UserProfile):
     }
     if (pub.joinPolicy !== 'direct') {
       throw new Error('This group requires admin approval to join.');
+    }
+    if ((pub.memberCount || 0) >= memberCap) {
+      throw new Error(`This group has reached the maximum ${memberCap} members limit.`);
     }
 
     const nowIso = new Date().toISOString();
@@ -2056,6 +2176,15 @@ export async function joinPublicGroupDirect(groupId: string, user: UserProfile):
     }
     throw new Error('Joined group, please refresh your chat list.');
   } catch (error) {
+    if (
+      error instanceof Error &&
+      (error.message.includes('Maximum ') ||
+        error.message.includes('maximum ') ||
+        error.message.includes('approval to join') ||
+        error.message.includes('no longer'))
+    ) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.WRITE, path);
     throw error;
   }
@@ -2147,9 +2276,11 @@ export function subscribeToGroupJoinRequests(
 export async function approveGroupJoinRequest(
   chatId: string,
   request: GroupJoinRequest,
-  adminName: string
+  adminName: string,
+  maxGroupMembers = 500
 ): Promise<void> {
   const path = `chats/${chatId}`;
+  const memberCap = Math.min(500, Math.max(2, maxGroupMembers));
   try {
     const chatRef = doc(db, 'chats', chatId);
     const snap = await getDoc(chatRef);
@@ -2159,6 +2290,9 @@ export async function approveGroupJoinRequest(
     const currentIds = new Set(data.participantIds || []);
     currentIds.add(request.userId);
     const nextIds = Array.from(currentIds);
+    if (nextIds.length > memberCap) {
+      throw new Error(`Maximum ${memberCap} members allowed per group.`);
+    }
     const details = { ...(data.participantDetails || {}) };
     details[request.userId] = {
       displayName: request.displayName,
@@ -2187,11 +2321,14 @@ export async function approveGroupJoinRequest(
 
     if (data.visibility === 'public') {
       await updateDoc(doc(db, 'public_groups', chatId), {
-        memberCount: Math.max(1, Math.min(100, nextIds.length)),
+        memberCount: Math.max(1, Math.min(500, nextIds.length)),
         updatedAt: nowIso,
       }).catch(() => {});
     }
   } catch (error) {
+    if (error instanceof Error && error.message.includes('members allowed per group')) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.WRITE, path);
     throw error;
   }
@@ -2259,7 +2396,7 @@ export async function updateGroupSettings(
         creatorId,
         adminIds,
         joinPolicy: resolvedJoinPolicy === 'approval' ? 'approval' : 'direct',
-        memberCount: Math.max(1, Math.min(100, (data.participantIds || []).length)),
+        memberCount: Math.max(1, Math.min(500, (data.participantIds || []).length)),
         status: 'active',
         createdAt: data.createdAt || nowIso,
         updatedAt: nowIso,

@@ -53,18 +53,58 @@ service cloud.firestore {
       return uidA < uidB ? ('pair_' + uidA + '_' + uidB) : ('pair_' + uidB + '_' + uidA);
     }
 
+    function isFriendshipRequiredToChat() {
+      return !exists(/databases/$(database)/documents/app_settings/platform_controls)
+        || !('requireFriendshipToChat' in get(/databases/$(database)/documents/app_settings/platform_controls).data)
+        || get(/databases/$(database)/documents/app_settings/platform_controls).data.requireFriendshipToChat != false;
+    }
+
+    function getPhoneChangeCooldownMs() {
+      return (exists(/databases/$(database)/documents/app_settings/platform_controls)
+        && ('phoneChangeCooldownDays' in get(/databases/$(database)/documents/app_settings/platform_controls).data)
+        && get(/databases/$(database)/documents/app_settings/platform_controls).data.phoneChangeCooldownDays is number
+        && get(/databases/$(database)/documents/app_settings/platform_controls).data.phoneChangeCooldownDays >= 0)
+        ? (get(/databases/$(database)/documents/app_settings/platform_controls).data.phoneChangeCooldownDays * 86400000)
+        : 2592000000;
+    }
+
+    function isPinDeviceApprovalAllowed() {
+      return !exists(/databases/$(database)/documents/app_settings/platform_controls)
+        || !('allowPinDeviceApproval' in get(/databases/$(database)/documents/app_settings/platform_controls).data)
+        || get(/databases/$(database)/documents/app_settings/platform_controls).data.allowPinDeviceApproval != false;
+    }
+
+    function getGlobalMaxAccountsPerPhone() {
+      return (exists(/databases/$(database)/documents/app_settings/platform_controls)
+        && ('maxAccountsPerPhone' in get(/databases/$(database)/documents/app_settings/platform_controls).data)
+        && get(/databases/$(database)/documents/app_settings/platform_controls).data.maxAccountsPerPhone is number
+        && get(/databases/$(database)/documents/app_settings/platform_controls).data.maxAccountsPerPhone >= 1
+        && get(/databases/$(database)/documents/app_settings/platform_controls).data.maxAccountsPerPhone <= 10)
+        ? get(/databases/$(database)/documents/app_settings/platform_controls).data.maxAccountsPerPhone
+        : 3;
+    }
+
     function hasAcceptedFriendshipForDm(participantIds) {
       return participantIds.size() == 2
         && participantIds[0] != participantIds[1]
-        && exists(/databases/$(database)/documents/friendships/$(getSortedPairId(participantIds[0], participantIds[1])))
-        && get(/databases/$(database)/documents/friendships/$(getSortedPairId(participantIds[0], participantIds[1]))).data.status == 'accepted';
+        && (
+          isFriendshipRequiredToChat()
+            ? (exists(/databases/$(database)/documents/friendships/$(getSortedPairId(participantIds[0], participantIds[1])))
+               && get(/databases/$(database)/documents/friendships/$(getSortedPairId(participantIds[0], participantIds[1]))).data.status == 'accepted')
+            : (!exists(/databases/$(database)/documents/friendships/$(getSortedPairId(participantIds[0], participantIds[1])))
+               || get(/databases/$(database)/documents/friendships/$(getSortedPairId(participantIds[0], participantIds[1]))).data.status != 'blocked')
+        );
     }
 
     function canDirectParticipantsInteract(chatData) {
       return chatData.type != 'direct'
         || (chatData.participantIds.size() == 2
-            && (!exists(/databases/$(database)/documents/friendships/$(getSortedPairId(chatData.participantIds[0], chatData.participantIds[1])))
-                || get(/databases/$(database)/documents/friendships/$(getSortedPairId(chatData.participantIds[0], chatData.participantIds[1]))).data.status == 'accepted'));
+            && (
+              !exists(/databases/$(database)/documents/friendships/$(getSortedPairId(chatData.participantIds[0], chatData.participantIds[1])))
+              || (isFriendshipRequiredToChat()
+                  ? get(/databases/$(database)/documents/friendships/$(getSortedPairId(chatData.participantIds[0], chatData.participantIds[1]))).data.status == 'accepted'
+                  : get(/databases/$(database)/documents/friendships/$(getSortedPairId(chatData.participantIds[0], chatData.participantIds[1]))).data.status != 'blocked')
+            ));
     }
 
     // Validation Blueprints
@@ -252,7 +292,7 @@ service cloud.firestore {
           'lastMessageReadBy', 'createdAt', 'updatedAt'
         ])
         && data.type in ['direct', 'group']
-        && data.participantIds is list && data.participantIds.size() >= 1 && data.participantIds.size() <= 100
+        && data.participantIds is list && data.participantIds.size() >= 1 && data.participantIds.size() <= 500
         && data.participantIds[0] is string
         && data.createdAt is string && data.createdAt.size() <= 64
         && data.updatedAt is string && data.updatedAt.size() <= 64
@@ -264,7 +304,7 @@ service cloud.firestore {
         && (!('groupPhoto' in data) || (data.groupPhoto is string && data.groupPhoto.size() <= 1000))
         && (!('visibility' in data) || data.visibility in ['private', 'public'])
         && (!('joinPolicy' in data) || data.joinPolicy in ['invite_only', 'direct', 'approval'])
-        && (!('bannedUserIds' in data) || (data.bannedUserIds is list && data.bannedUserIds.size() <= 100 && (data.bannedUserIds.size() == 0 || data.bannedUserIds[0] is string)))
+        && (!('bannedUserIds' in data) || (data.bannedUserIds is list && data.bannedUserIds.size() <= 500 && (data.bannedUserIds.size() == 0 || data.bannedUserIds[0] is string)))
         && (!('participantDetails' in data) || data.participantDetails is map)
         && (!('isSuspended' in data) || data.isSuspended is bool)
         && (!('suspendedUserId' in data) || data.suspendedUserId == null || (data.suspendedUserId is string && data.suspendedUserId.size() <= 128))
@@ -273,7 +313,7 @@ service cloud.firestore {
         && (!('lastMessageText' in data) || (data.lastMessageText is string && data.lastMessageText.size() <= 500))
         && (!('lastMessageSenderId' in data) || (data.lastMessageSenderId is string && data.lastMessageSenderId.size() <= 128))
         && (!('lastMessageTime' in data) || (data.lastMessageTime is string && data.lastMessageTime.size() <= 64))
-        && (!('lastMessageReadBy' in data) || (data.lastMessageReadBy is list && data.lastMessageReadBy.size() <= 100 && (data.lastMessageReadBy.size() == 0 || data.lastMessageReadBy[0] is string)));
+        && (!('lastMessageReadBy' in data) || (data.lastMessageReadBy is list && data.lastMessageReadBy.size() <= 500 && (data.lastMessageReadBy.size() == 0 || data.lastMessageReadBy[0] is string)));
     }
 
     function isValidFriendship(data, friendshipId) {
@@ -315,7 +355,7 @@ service cloud.firestore {
         && data.creatorId is string && data.creatorId.size() >= 1 && data.creatorId.size() <= 128
         && data.adminIds is list && data.adminIds.size() >= 1 && data.adminIds.size() <= 50 && data.adminIds[0] is string
         && data.joinPolicy in ['direct', 'approval']
-        && data.memberCount is number && data.memberCount >= 1 && data.memberCount <= 100
+        && data.memberCount is number && data.memberCount >= 1 && data.memberCount <= 500
         && data.status in ['active', 'deleted']
         && data.createdAt is string && data.createdAt.size() <= 64
         && data.updatedAt is string && data.updatedAt.size() <= 64;
@@ -353,7 +393,7 @@ service cloud.firestore {
         && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100
         && data.text is string && data.text.size() <= 5000
         && data.type in ['text', 'image', 'audio', 'file', 'call']
-        && data.readBy is list && data.readBy.size() >= 1 && data.readBy.size() <= 100 && data.readBy[0] is string
+        && data.readBy is list && data.readBy.size() >= 1 && data.readBy.size() <= 500 && data.readBy[0] is string
         && data.createdAt is string && data.createdAt.size() <= 64
         && (!('senderPhoto' in data) || (data.senderPhoto is string && data.senderPhoto.size() <= 25000))
         && (!('mediaUrl' in data) || (
@@ -586,8 +626,9 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'enableMagicLinkLogin', 'enableQrDeviceApproval',
           'allowNewSignups', 'enableGoogleSignIn', 'enableEmailPasswordSignIn',
-          'enablePwaInstallPrompt', 'maintenanceMode', 'maintenanceMessageEn',
-          'maintenanceMessageBn', 'updatedAt'
+          'enablePwaInstallPrompt', 'allowQuickTapSavedAccounts', 'maxAccountsPerPhone',
+          'allowLanguageSwitching', 'defaultTheme', 'allowPinDeviceApproval',
+          'maintenanceMode', 'maintenanceMessageEn', 'maintenanceMessageBn', 'updatedAt'
         ])
         && data.enableMagicLinkLogin is bool
         && data.enableQrDeviceApproval is bool
@@ -595,6 +636,11 @@ service cloud.firestore {
         && (!('enableGoogleSignIn' in data) || data.enableGoogleSignIn is bool)
         && (!('enableEmailPasswordSignIn' in data) || data.enableEmailPasswordSignIn is bool)
         && (!('enablePwaInstallPrompt' in data) || data.enablePwaInstallPrompt is bool)
+        && (!('allowQuickTapSavedAccounts' in data) || data.allowQuickTapSavedAccounts is bool)
+        && (!('maxAccountsPerPhone' in data) || (data.maxAccountsPerPhone is number && data.maxAccountsPerPhone >= 1 && data.maxAccountsPerPhone <= 10))
+        && (!('allowLanguageSwitching' in data) || data.allowLanguageSwitching is bool)
+        && (!('defaultTheme' in data) || data.defaultTheme in ['deep-slate', 'minimal-light', 'telegram-blue'])
+        && (!('allowPinDeviceApproval' in data) || data.allowPinDeviceApproval is bool)
         && (!('maintenanceMode' in data) || data.maintenanceMode is bool)
         && (!('maintenanceMessageEn' in data) || (data.maintenanceMessageEn is string && data.maintenanceMessageEn.size() <= 500))
         && (!('maintenanceMessageBn' in data) || (data.maintenanceMessageBn is string && data.maintenanceMessageBn.size() <= 500))
@@ -948,7 +994,7 @@ service cloud.firestore {
                 (
                   (('phoneChangeCooldownBypass' in existing()) && existing().phoneChangeCooldownBypass == true && incoming().phoneChangeCooldownBypass == false) ||
                   (!('lastPhoneChangedAtMs' in existing()) || existing().lastPhoneChangedAtMs == null ||
-                    request.time.toMillis() >= existing().lastPhoneChangedAtMs + 2592000000)
+                    request.time.toMillis() >= existing().lastPhoneChangedAtMs + getPhoneChangeCooldownMs())
                 )
               )
             )
@@ -1036,7 +1082,8 @@ service cloud.firestore {
                   && get(/databases/$(database)/documents/users/$(userId)/sessions/$(incoming().approvedByDeviceId)).data.status == 'active'))
               && (!(existing().status == 'pending_approval' && incoming().status == 'active' &&
                   ('approvalMethod' in incoming()) && incoming().approvalMethod == 'app_lock_pin') ||
-                (exists(/databases/$(database)/documents/users/$(userId)/private/security)
+                (isPinDeviceApprovalAllowed()
+                  && exists(/databases/$(database)/documents/users/$(userId)/private/security)
                   && get(/databases/$(database)/documents/users/$(userId)).data.hasAppLockPin == true)))
           );
         allow delete: if isValidId(userId) && isValidId(deviceId) && (
@@ -1083,7 +1130,7 @@ service cloud.firestore {
       allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
     }
 
-    // 2A. Privacy-Preserving Phone Quota & Ban-Lock Registry (Max 3 accounts per number)
+    // 2A. Privacy-Preserving Phone Quota & Ban-Lock Registry (Dynamic max accounts per number)
     match /phone_registry/{phoneHash} {
       allow get: if isValidId(phoneHash) && (isAdmin() || (isSignedIn() && isValidPhoneHash(phoneHash)));
       allow list: if isAdmin();
@@ -1092,7 +1139,7 @@ service cloud.firestore {
         isAdmin() ||
         (isSignedIn()
           && isCallerNotBanned()
-          && incoming().maxLimit == 3
+          && incoming().maxLimit == getGlobalMaxAccountsPerPhone()
           && incoming().isBlocked == false
           && (!('manualBlock' in incoming()) || incoming().manualBlock == false)
           && (!('bannedUids' in incoming()) || incoming().bannedUids.size() == 0)
@@ -1105,9 +1152,8 @@ service cloud.firestore {
       allow update: if isSignedIn() && isValidId(phoneHash) && isValidPhoneRegistry(incoming(), phoneHash) && (
         isAdmin() ||
         (incoming().phoneHash == existing().phoneHash
-          && incoming().createdAt == existing().createdAt
-          && incoming().maxLimit == existing().maxLimit && (
-          // Action 1: Claim 1 slot for self (only if not blocked and within maxLimit)
+          && incoming().createdAt == existing().createdAt && (
+          // Action 1: Claim 1 slot for self (only if not blocked and within current or global maxLimit)
           (isCallerNotBanned()
             && existing().isBlocked != true
             && (!('manualBlock' in existing()) || existing().manualBlock != true)
@@ -1115,21 +1161,29 @@ service cloud.firestore {
             && !(request.auth.uid in existing().accountUids)
             && request.auth.uid in incoming().accountUids
             && incoming().accountUids.size() == existing().accountUids.size() + 1
-            && incoming().accountUids.size() <= existing().maxLimit
+            && (incoming().maxLimit == existing().maxLimit || incoming().maxLimit == getGlobalMaxAccountsPerPhone())
+            && incoming().accountUids.size() <= incoming().maxLimit
             && incoming().accountUids.hasAll(existing().accountUids)
             && (
               ((!('manuallyReleasedUids' in existing()) || !(request.auth.uid in existing().manuallyReleasedUids))
-                && incoming().diff(existing()).affectedKeys().hasOnly(['accountUids', 'updatedAt'])) ||
+                && (
+                  (incoming().maxLimit == existing().maxLimit && incoming().diff(existing()).affectedKeys().hasOnly(['accountUids', 'updatedAt'])) ||
+                  (incoming().maxLimit == getGlobalMaxAccountsPerPhone() && incoming().diff(existing()).affectedKeys().hasOnly(['accountUids', 'maxLimit', 'updatedAt']))
+                )) ||
               (('manuallyReleasedUids' in existing())
                 && (request.auth.uid in existing().manuallyReleasedUids)
                 && ('manuallyReleasedUids' in incoming())
                 && !(request.auth.uid in incoming().manuallyReleasedUids)
                 && incoming().manuallyReleasedUids.size() + 1 == existing().manuallyReleasedUids.size()
                 && existing().manuallyReleasedUids.hasAll(incoming().manuallyReleasedUids)
-                && incoming().diff(existing()).affectedKeys().hasOnly(['accountUids', 'manuallyReleasedUids', 'updatedAt']))
+                && (
+                  (incoming().maxLimit == existing().maxLimit && incoming().diff(existing()).affectedKeys().hasOnly(['accountUids', 'manuallyReleasedUids', 'updatedAt'])) ||
+                  (incoming().maxLimit == getGlobalMaxAccountsPerPhone() && incoming().diff(existing()).affectedKeys().hasOnly(['accountUids', 'manuallyReleasedUids', 'maxLimit', 'updatedAt']))
+                ))
             )) ||
           // Action 2: Release ONLY self slot when switching phone or after expired deletion (blocked/banned users cannot self-release)
           (isCallerNotBanned()
+            && incoming().maxLimit == existing().maxLimit
             && (!('bannedUids' in existing()) || !(request.auth.uid in existing().bannedUids))
             && incoming().isBlocked == existing().isBlocked
             && (request.auth.uid in existing().accountUids)
@@ -1139,6 +1193,7 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['accountUids', 'updatedAt'])) ||
           // Action 3: Self-clear expired temporary suspension from bannedUids once master profile is unbanned
           (isCallerNotBanned()
+            && incoming().maxLimit == existing().maxLimit
             && ('bannedUids' in existing())
             && (request.auth.uid in existing().bannedUids)
             && !(request.auth.uid in incoming().bannedUids)

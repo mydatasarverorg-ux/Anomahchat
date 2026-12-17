@@ -223,22 +223,25 @@ export function CallModal({ session, currentUser, onEndCall }: CallModalProps) {
     return () => clearInterval(ringInterval);
   }, [callState, features.allowInAppSounds]);
 
-  // Real call duration timer + optional max duration enforcement
+  // Real call duration timer
+  useEffect(() => {
+    if (callState !== 'connected') return;
+    const timer = setInterval(() => {
+      setDuration((prev) => prev + 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [callState]);
+
+  // Max call duration guard outside state updater
   useEffect(() => {
     if (callState !== 'connected') return;
     const maxSecs =
       features.maxCallDurationMinutes > 0 ? features.maxCallDurationMinutes * 60 : 0;
-    const timer = setInterval(() => {
-      setDuration((prev) => {
-        const next = prev + 1;
-        if (maxSecs > 0 && next >= maxSecs) {
-          finishCall('ended', true);
-        }
-        return next;
-      });
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [callState, features.maxCallDurationMinutes]);
+    if (maxSecs > 0 && duration >= maxSecs) {
+      finishCall('ended', true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [callState, duration, features.maxCallDurationMinutes]);
 
   // Caller initialization + Callee incoming signal watcher
   useEffect(() => {

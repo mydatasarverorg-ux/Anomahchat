@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { usePlatform } from '../context/PlatformContext';
 import { useModalHistory } from '../hooks/useModalHistory';
 import { submitReport, extractReadableFirestoreError } from '../services/adminService';
 import type { ReportReason } from '../types/chat';
@@ -26,6 +27,7 @@ interface ReportModalProps {
 }
 
 const RECENT_REPORTS_KEY = 'anomah_recent_reports_v1';
+const DAILY_REPORT_TS_PREFIX = 'anomah_daily_reports_v1_';
 
 function hasRecentReport(reportKey: string): boolean {
   try {
@@ -49,6 +51,37 @@ function recordRecentReport(reportKey: string) {
   }
 }
 
+function getDailyReportCount(userId?: string): number {
+  if (!userId) return 0;
+  try {
+    const raw = localStorage.getItem(`${DAILY_REPORT_TS_PREFIX}${userId}`);
+    if (!raw) return 0;
+    const list = JSON.parse(raw) as number[];
+    if (!Array.isArray(list)) return 0;
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    return list.filter((ts) => typeof ts === 'number' && ts >= cutoff).length;
+  } catch {
+    return 0;
+  }
+}
+
+function recordDailyReportTimestamp(userId?: string) {
+  if (!userId) return;
+  try {
+    const key = `${DAILY_REPORT_TS_PREFIX}${userId}`;
+    const raw = localStorage.getItem(key);
+    const list = raw ? (JSON.parse(raw) as number[]) : [];
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    const recent = Array.isArray(list)
+      ? list.filter((ts) => typeof ts === 'number' && ts >= cutoff)
+      : [];
+    recent.push(Date.now());
+    localStorage.setItem(key, JSON.stringify(recent.slice(-100)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function ReportModal({
   targetUserId,
   targetUserName,
@@ -61,6 +94,7 @@ export function ReportModal({
 }: ReportModalProps) {
   const { user } = useAuth();
   const { t, language } = useLanguage();
+  const { features } = usePlatform();
 
   useModalHistory(true, onClose);
 
@@ -84,6 +118,11 @@ export function ReportModal({
     ? `${user.userId}:${chatId || 'dm'}:${messageId || targetUserId}`
     : '';
   const alreadyReportedRecently = Boolean(reportKey && hasRecentReport(reportKey));
+  const dailyReportCount = getDailyReportCount(user?.userId);
+  const isDailyLimitReached = Boolean(
+    features.dailyReportLimit > 0 && dailyReportCount >= features.dailyReportLimit
+  );
+  const reportsDisabled = !features.allowUserReports;
 
   const reportReasons: { id: ReportReason; labelKey: any }[] = [
     { id: 'harassment', labelKey: 'reportReasonHarassment' },
@@ -98,6 +137,14 @@ export function ReportModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || submitting) return;
+    if (reportsDisabled) {
+      setErrorMsg(
+        language === 'bn'
+          ? 'রিপোর্টিং সিস্টেম বর্তমানে অ্যাডমিন কর্তৃক বন্ধ রয়েছে।'
+          : 'User reporting is currently disabled by administrator.'
+      );
+      return;
+    }
     if (isSelfReport) {
       setErrorMsg(
         language === 'bn'
@@ -108,6 +155,14 @@ export function ReportModal({
     }
     if (alreadyReportedRecently) {
       setErrorMsg(t('alreadyReportedRecently'));
+      return;
+    }
+    if (isDailyLimitReached) {
+      setErrorMsg(
+        language === 'bn'
+          ? `গত ২৪ ঘণ্টায় সর্বোচ্চ ${features.dailyReportLimit}টি রিপোর্টের সীমা পূর্ণ হয়েছে।`
+          : `Daily report limit (${features.dailyReportLimit}) reached. Please try again later.`
+      );
       return;
     }
 
@@ -131,6 +186,7 @@ export function ReportModal({
         details,
       });
       if (reportKey) recordRecentReport(reportKey);
+      recordDailyReportTimestamp(user.userId);
       setSuccess(true);
       closeTimerRef.current = setTimeout(() => {
         onClose();
@@ -202,7 +258,18 @@ export function ReportModal({
               )}
             </div>
 
-            {isSelfReport && (
+            {reportsDisabled && (
+              <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>
+                  {language === 'bn'
+                    ? 'রিপোর্টিং সিস্টেম বর্তমানে অ্যাডমিন কর্তৃক বন্ধ রয়েছে।'
+                    : 'User reporting is currently disabled by administrator.'}
+                </span>
+              </div>
+            )}
+
+            {isSelfReport && !reportsDisabled && (
               <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
                 <span>
@@ -213,7 +280,18 @@ export function ReportModal({
               </div>
             )}
 
-            {alreadyReportedRecently && !isSelfReport && (
+            {isDailyLimitReached && !reportsDisabled && !isSelfReport && (
+              <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>
+                  {language === 'bn'
+                    ? `গত ২৪ ঘণ্টায় সর্বোচ্চ ${features.dailyReportLimit}টি রিপোর্টের সীমা পূর্ণ হয়েছে।`
+                    : `Daily report limit (${features.dailyReportLimit}) reached. Please try again later.`}
+                </span>
+              </div>
+            )}
+
+            {alreadyReportedRecently && !reportsDisabled && !isSelfReport && !isDailyLimitReached && (
               <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
                 <span>{t('alreadyReportedRecently')}</span>
@@ -287,7 +365,7 @@ export function ReportModal({
               </button>
               <button
                 type="submit"
-                disabled={submitting || isSelfReport || alreadyReportedRecently}
+                disabled={submitting || reportsDisabled || isSelfReport || isDailyLimitReached || alreadyReportedRecently}
                 className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 disabled:opacity-50 text-xs font-semibold text-white cursor-pointer shadow flex items-center gap-2"
               >
                 {submitting ? (
