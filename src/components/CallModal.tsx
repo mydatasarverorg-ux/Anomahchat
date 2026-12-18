@@ -533,7 +533,7 @@ export function CallModal({ session, currentUser, onEndCall }: CallModalProps) {
   const isIncomingRinging = session.role === 'callee' && callState === 'ringing';
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-4 safe-area-container">
       <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
 
       <div className="w-full max-w-lg bg-slate-900 border border-slate-700/80 rounded-3xl overflow-hidden shadow-2xl flex flex-col items-center justify-between p-8 min-h-[500px]">

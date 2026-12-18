@@ -909,7 +909,7 @@ export function ProfileModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 animate-in fade-in select-none">
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 animate-in fade-in select-none safe-area-container">
       <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-5xl h-[93vh] sm:h-[88vh] max-h-[800px] flex flex-col shadow-2xl overflow-hidden relative">
         {/* Clean Single-Row Modal Header */}
         <div className="h-14 px-4 sm:px-5 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">

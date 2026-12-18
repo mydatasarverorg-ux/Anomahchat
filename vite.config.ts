@@ -24,7 +24,7 @@ export default defineConfig(() => {
           name: 'Anomah Chat - Global Messenger',
           short_name: 'Anomah',
           description:
-            'Anomah Chat: A global real-time messaging app built by Mahi Muhtasim. Version: v1.0.17.',
+            'Anomah Chat: A global real-time messaging app built by Mahi Muhtasim. Version: MA019.',
           theme_color: '#0b1120',
           background_color: '#0b1120',
           display: 'standalone',

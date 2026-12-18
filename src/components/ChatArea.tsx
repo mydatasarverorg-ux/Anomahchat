@@ -1231,7 +1231,7 @@ export function ChatArea({
       {isSafeImageMediaUrl(previewImage) && (
         <div
           onClick={() => setPreviewImage(null)}
-          className="fixed inset-0 z-50 bg-black/95 flex flex-col items-center justify-center p-4 animate-in fade-in"
+          className="fixed inset-0 z-50 bg-black/95 flex flex-col items-center justify-center p-4 animate-in fade-in safe-area-container"
         >
           <div
             onClick={(e) => e.stopPropagation()}

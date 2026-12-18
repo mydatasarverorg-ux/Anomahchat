@@ -250,21 +250,23 @@ export function AdminSidebar({
             onClick={onCloseMobile}
           />
           <aside className="relative z-10 w-72 max-w-[85vw] h-full bg-slate-950 border-r border-slate-800 flex flex-col shadow-2xl">
-            <div className="h-14 px-4 border-b border-slate-800 flex items-center justify-between shrink-0">
-              <span className="text-[13px] font-semibold text-white flex items-center gap-2 truncate">
-                <Shield className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span className="truncate">{t('adminPanelTitle')}</span>
-              </span>
-              <button
-                type="button"
-                onClick={onCloseMobile}
-                className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer transition-colors"
-                aria-label={t('close')}
-              >
-                <X className="w-4 h-4" />
-              </button>
+            <div className="bg-slate-950 border-b border-slate-800 shrink-0 safe-area-inset-top">
+              <div className="h-14 px-4 flex items-center justify-between">
+                <span className="text-[13px] font-semibold text-white flex items-center gap-2 truncate">
+                  <Shield className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span className="truncate">{t('adminPanelTitle')}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={onCloseMobile}
+                  className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer transition-colors"
+                  aria-label={t('close')}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
-            <div className="flex-1 min-h-0 overflow-hidden">{navBody}</div>
+            <div className="flex-1 min-h-0 overflow-hidden safe-area-inset-bottom">{navBody}</div>
           </aside>
         </div>
       )}

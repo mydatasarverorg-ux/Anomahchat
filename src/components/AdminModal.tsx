@@ -1393,54 +1393,56 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-0 sm:p-3 lg:p-4 animate-in fade-in">
-      <div className="bg-slate-900 sm:border sm:border-slate-800/90 rounded-none sm:rounded-2xl w-full max-w-[1440px] h-full sm:h-[94vh] flex flex-col shadow-2xl overflow-hidden relative">
+      <div className="bg-slate-900 sm:border sm:border-slate-800/90 rounded-none sm:rounded-2xl w-full max-w-[1440px] h-full h-[100dvh] sm:h-[94vh] flex flex-col shadow-2xl overflow-hidden relative">
         {/* Standard Contextual Top Header */}
-        <div className="h-14 px-3.5 sm:px-5 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileSidebarOpen(true)}
-              className="lg:hidden p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 hover:text-white cursor-pointer shrink-0"
-              aria-label="Open admin menu"
-            >
-              <Menu className="w-4 h-4" />
-            </button>
+        <div className="bg-slate-950 border-b border-slate-800 shrink-0 safe-area-inset-top sm:pt-0">
+          <div className="h-14 px-3.5 sm:px-5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileSidebarOpen(true)}
+                className="lg:hidden p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 hover:text-white cursor-pointer shrink-0"
+                aria-label="Open admin menu"
+              >
+                <Menu className="w-4 h-4" />
+              </button>
 
-            <button
-              onClick={onClose}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-800 transition cursor-pointer whitespace-nowrap shrink-0"
-              title={t('exitPanelTooltip')}
-            >
-              <ArrowLeft className="w-3.5 h-3.5 text-emerald-400" />
-              <span className="hidden sm:inline">{t('backToMessenger')}</span>
-              <span className="sm:hidden">{t('close')}</span>
-            </button>
+              <button
+                onClick={onClose}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-800 transition cursor-pointer whitespace-nowrap shrink-0"
+                title={t('exitPanelTooltip')}
+              >
+                <ArrowLeft className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="hidden sm:inline">{t('backToMessenger')}</span>
+                <span className="sm:hidden">{t('close')}</span>
+              </button>
 
-            <div className="hidden sm:flex items-center gap-1.5 text-xs min-w-0 truncate pl-1">
-              <Shield className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span className="text-slate-400 font-medium">{t('adminPanelTitle')}</span>
-              <span className="text-slate-600">/</span>
-              <span className="text-slate-400">{activeCrumb.group}</span>
-              <span className="text-slate-600">/</span>
-              <span className="text-white font-semibold truncate">{activeCrumb.label}</span>
+              <div className="hidden sm:flex items-center gap-1.5 text-xs min-w-0 truncate pl-1">
+                <Shield className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span className="text-slate-400 font-medium">{t('adminPanelTitle')}</span>
+                <span className="text-slate-600">/</span>
+                <span className="text-slate-400">{activeCrumb.group}</span>
+                <span className="text-slate-600">/</span>
+                <span className="text-white font-semibold truncate">{activeCrumb.label}</span>
+              </div>
+
+              <span className="sm:hidden text-xs font-bold text-white truncate">
+                {activeCrumb.label}
+              </span>
             </div>
 
-            <span className="sm:hidden text-xs font-bold text-white truncate">
-              {activeCrumb.label}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2.5 shrink-0">
-            <span className="text-[11px] font-mono text-emerald-400 hidden md:inline">
-              {SUPER_ADMIN_EMAIL}
-            </span>
-            <button
-              onClick={onClose}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer"
-              title={t('close')}
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-2.5 shrink-0">
+              <span className="text-[11px] font-mono text-emerald-400 hidden md:inline">
+                {SUPER_ADMIN_EMAIL}
+              </span>
+              <button
+                onClick={onClose}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer"
+                title={t('close')}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1498,7 +1500,7 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
           />
 
           <div
-            className={`flex-1 min-w-0 min-h-0 bg-slate-900 ${
+            className={`flex-1 min-w-0 min-h-0 bg-slate-900 safe-area-inset-bottom sm:pb-0 ${
               activeTab === 'chat_audit' || activeTab === 'mail_audit'
                 ? 'flex flex-col p-2.5 sm:p-4 md:p-5 overflow-hidden'
                 : 'overflow-y-auto p-4 sm:p-6'
