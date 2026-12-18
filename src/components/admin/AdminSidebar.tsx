@@ -3,6 +3,7 @@ import {
   Flag,
   HardDrive,
   KeyRound,
+  LayoutDashboard,
   LifeBuoy,
   Mail,
   MessageSquare,
@@ -12,7 +13,6 @@ import {
   Shield,
   ShieldCheck,
   Sliders,
-  Sparkles,
   Users,
   X,
 } from 'lucide-react';
@@ -71,15 +71,26 @@ export function AdminSidebar({
     items: Array<{
       id: AdminTabId;
       label: string;
-      icon: typeof Sparkles;
+      icon: typeof LayoutDashboard;
       count?: number;
       alert?: boolean;
     }>;
   }> = [
     {
-      title: bn ? 'মনিটরিং' : 'Monitoring',
+      title: bn ? 'ড্যাশবোর্ড' : 'Dashboard',
       items: [
-        { id: 'overview', label: t('adminTabOverview'), icon: Sparkles },
+        { id: 'overview', label: t('adminTabOverview'), icon: LayoutDashboard },
+      ],
+    },
+    {
+      title: bn ? 'তদারকি ও সহায়তা' : 'Moderation & Support',
+      items: [
+        {
+          id: 'users',
+          label: t('adminTabUsers'),
+          icon: Users,
+          count: totalUsersCount,
+        },
         {
           id: 'chat_audit',
           label: t('adminTabChatAudit'),
@@ -99,17 +110,6 @@ export function AdminSidebar({
           count: pendingReportsCount,
           alert: pendingReportsCount > 0,
         },
-      ],
-    },
-    {
-      title: bn ? 'ইউজার ও সুরক্ষা' : 'Users & Safety',
-      items: [
-        {
-          id: 'users',
-          label: t('adminTabUsers'),
-          icon: Users,
-          count: totalUsersCount,
-        },
         {
           id: 'support',
           label: bn ? 'সাপোর্ট ইনবক্স' : 'Support Inbox',
@@ -124,15 +124,10 @@ export function AdminSidebar({
           count: pendingRecoveryCount,
           alert: pendingRecoveryCount > 0,
         },
-        {
-          id: 'security_policy',
-          label: bn ? 'সিকিউরিটি নীতি' : 'Security Policy',
-          icon: ShieldCheck,
-        },
       ],
     },
     {
-      title: bn ? 'প্ল্যাটফর্ম' : 'Platform',
+      title: bn ? 'সিস্টেম ও নীতি' : 'Controls & Policy',
       items: [
         {
           id: 'feature_controls',
@@ -140,11 +135,21 @@ export function AdminSidebar({
           icon: Sliders,
         },
         {
+          id: 'security_policy',
+          label: bn ? 'সিকিউরিটি নীতি' : 'Security Policy',
+          icon: ShieldCheck,
+        },
+        {
           id: 'design_about',
           label: bn ? 'থিম ও About' : 'Themes & About',
           icon: Palette,
         },
         { id: 'announcements', label: t('adminTabAnnouncements'), icon: Radio },
+      ],
+    },
+    {
+      title: bn ? 'রক্ষণাবেক্ষণ ও লগ' : 'Operations & Logs',
+      items: [
         {
           id: 'backup',
           label: bn ? 'ড্রাইভ ব্যাকআপ' : 'Drive Backup',
@@ -161,11 +166,11 @@ export function AdminSidebar({
   ];
 
   const navBody = (
-    <div className="flex flex-col h-full justify-between p-3 select-none">
-      <div className="space-y-5 overflow-y-auto pr-0.5">
+    <div className="flex flex-col h-full justify-between px-3 py-4 select-none">
+      <nav className="space-y-5 overflow-y-auto pr-1" aria-label={t('adminPanelTitle')}>
         {groups.map((group) => (
           <div key={group.title} className="space-y-1">
-            <div className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+            <div className="px-2.5 pb-1 text-[11px] font-semibold text-slate-500">
               {group.title}
             </div>
             {group.items.map((item) => {
@@ -179,10 +184,11 @@ export function AdminSidebar({
                     onSelectTab(item.id);
                     onCloseMobile();
                   }}
-                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-medium transition cursor-pointer text-left ${
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`w-full min-h-[40px] lg:min-h-[36px] flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[12.5px] transition-colors cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60 ${
                     isActive
-                      ? 'bg-slate-800 text-white border border-slate-700/80'
-                      : 'text-slate-400 hover:text-white hover:bg-slate-800/50 border border-transparent'
+                      ? 'bg-slate-800 text-white font-semibold border border-slate-700/80'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800/50 font-medium border border-transparent'
                   }`}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
@@ -191,14 +197,16 @@ export function AdminSidebar({
                         isActive ? 'text-emerald-400' : 'text-slate-400'
                       }`}
                     />
-                    <span className="truncate">{item.label}</span>
+                    <span className="truncate whitespace-nowrap">{item.label}</span>
                   </span>
                   {typeof item.count === 'number' && item.count > 0 && (
                     <span
-                      className={`text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded-md shrink-0 ${
+                      className={`text-[11px] font-mono tabular-nums shrink-0 ${
                         item.alert
-                          ? 'bg-rose-500/20 text-rose-300 font-bold'
-                          : 'text-slate-400'
+                          ? 'px-1.5 py-0.5 rounded-md bg-rose-500/20 text-rose-300 font-semibold'
+                          : isActive
+                          ? 'text-slate-300'
+                          : 'text-slate-500'
                       }`}
                     >
                       {item.count}
@@ -209,17 +217,19 @@ export function AdminSidebar({
             })}
           </div>
         ))}
-      </div>
+      </nav>
 
       {/* Bottom Root Identity */}
-      <div className="pt-3 mt-3 border-t border-slate-800 px-2 space-y-1">
+      <div className="pt-3.5 mt-4 border-t border-slate-800/80 px-2.5 space-y-1">
         <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-400">
           <Shield className="w-3.5 h-3.5 shrink-0" />
-          <span>{t('superAdminBadge')}</span>
+          <span className="truncate">{t('superAdminBadge')}</span>
         </div>
-        <div className="text-[10px] font-mono text-slate-500 truncate">{SUPER_ADMIN_EMAIL}</div>
-        <div className="text-[10px] font-mono tabular-nums text-slate-500">
-          v{APP_VERSION.versionName}
+        <div className="text-[11px] font-mono text-slate-400 truncate select-text">
+          {SUPER_ADMIN_EMAIL}
+        </div>
+        <div className="text-[11px] font-mono tabular-nums text-slate-500">
+          {APP_VERSION.versionName}
         </div>
       </div>
     </div>
@@ -228,7 +238,7 @@ export function AdminSidebar({
   return (
     <>
       {/* Desktop Static Sidebar */}
-      <aside className="hidden lg:flex w-60 shrink-0 bg-slate-950/70 border-r border-slate-800 flex-col overflow-hidden">
+      <aside className="hidden lg:flex w-64 shrink-0 bg-slate-950/70 border-r border-slate-800 flex-col overflow-hidden">
         {navBody}
       </aside>
 
@@ -236,19 +246,20 @@ export function AdminSidebar({
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-black/70 backdrop-blur-xs"
+            className="fixed inset-0 bg-black/75 backdrop-blur-xs"
             onClick={onCloseMobile}
           />
-          <aside className="relative z-10 w-64 max-w-[82vw] h-full bg-slate-950 border-r border-slate-800 flex flex-col shadow-2xl">
-            <div className="h-14 px-3.5 border-b border-slate-800 flex items-center justify-between shrink-0">
-              <span className="text-xs font-bold text-white flex items-center gap-2">
-                <Shield className="w-4 h-4 text-emerald-400" />
-                <span>{t('adminPanelTitle')}</span>
+          <aside className="relative z-10 w-72 max-w-[85vw] h-full bg-slate-950 border-r border-slate-800 flex flex-col shadow-2xl">
+            <div className="h-14 px-4 border-b border-slate-800 flex items-center justify-between shrink-0">
+              <span className="text-[13px] font-semibold text-white flex items-center gap-2 truncate">
+                <Shield className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span className="truncate">{t('adminPanelTitle')}</span>
               </span>
               <button
                 type="button"
                 onClick={onCloseMobile}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer transition-colors"
+                aria-label={t('close')}
               >
                 <X className="w-4 h-4" />
               </button>

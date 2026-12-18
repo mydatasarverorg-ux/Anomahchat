@@ -147,9 +147,10 @@ export function AdminMailAuditTab({
             />
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/15 px-2 py-0.5 rounded-full border border-emerald-500/30">
+                <span className="text-[11px] font-semibold text-emerald-400">
                   {bn ? 'নির্দিষ্ট ইউজারের মেইল' : 'User Mailbox Audit'}
                 </span>
+                <span className="text-slate-600" aria-hidden="true">·</span>
                 <span className="text-xs sm:text-sm font-bold text-white truncate">
                   {targetUserMailFilter.displayName}
                 </span>
@@ -211,8 +212,8 @@ export function AdminMailAuditTab({
         >
           {/* User Selector */}
           <div className="space-y-1">
-            <label className="text-[10px] font-semibold text-slate-400 flex items-center gap-1 uppercase tracking-wider">
-              <Users className="w-3 h-3 text-emerald-400" />
+            <label className="text-[11px] font-medium text-slate-400 flex items-center gap-1.5">
+              <Users className="w-3.5 h-3.5 text-emerald-400" />
               <span>{bn ? 'ইউজার অনুযায়ী মেইল ফিল্টার' : 'Filter by User'}</span>
             </label>
             <select
@@ -251,7 +252,7 @@ export function AdminMailAuditTab({
           {/* Count + Quick Mode Chips */}
           <div className="space-y-2 pt-1 border-t border-slate-800/80">
             <div className="flex items-center justify-between gap-2">
-              <h4 className="text-[11px] font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+              <h4 className="text-[11.5px] font-semibold text-slate-300 flex items-center gap-1.5 tabular-nums">
                 <Mail className="w-3.5 h-3.5 text-emerald-400" />
                 <span>
                   {bn ? `মোট মেইল (${filteredMails.length})` : `Mails (${filteredMails.length})`}
@@ -788,7 +789,7 @@ export function AdminMailAuditTab({
                       return (
                         <div
                           key={rep.id}
-                          className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4 space-y-2"
+                          className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 space-y-2"
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div className="flex items-center gap-2.5 min-w-0">

@@ -39,6 +39,18 @@ export function QrScannerModal({
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number | null>(null);
   const detectedRef = useRef(false);
+  const lastScanTimeRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  const onDetectedRef = useRef(onDetected);
+  const onDeviceApproveQrRef = useRef(onDeviceApproveQr);
+  const languageRef = useRef(language);
+  const modeRef = useRef(mode);
+
+  onDetectedRef.current = onDetected;
+  onDeviceApproveQrRef.current = onDeviceApproveQr;
+  languageRef.current = language;
+  modeRef.current = mode;
 
   const [cameraStatus, setCameraStatus] = useState<'starting' | 'active' | 'denied' | 'unavailable'>('starting');
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -66,25 +78,30 @@ export function QrScannerModal({
   const handleDecodedString = useCallback(
     (rawText: string) => {
       if (detectedRef.current) return;
+      const lang = languageRef.current;
+      const currentMode = modeRef.current;
+      const approveCb = onDeviceApproveQrRef.current;
+      const detectCb = onDetectedRef.current;
+
       const approvalPayload = extractDeviceApprovalQrPayload(rawText);
       if (approvalPayload) {
-        if (onDeviceApproveQr) {
+        if (approveCb) {
           detectedRef.current = true;
           stopCamera();
-          onDeviceApproveQr(approvalPayload);
+          approveCb(approvalPayload);
           return;
         }
         setErrorText(
-          language === 'bn'
+          lang === 'bn'
             ? 'এই QR কোডটি ডিভাইস অনুমোদনের জন্য—আগে আপনার সক্রিয় ডিভাইস থেকে অনুমোদন মেনু ব্যবহার করুন।'
             : 'This is a Device Approval QR code.'
         );
         return;
       }
 
-      if (mode === 'device_approve') {
+      if (currentMode === 'device_approve') {
         setErrorText(
-          language === 'bn'
+          lang === 'bn'
             ? 'এটি সঠিক PC/নতুন ডিভাইস লগইন QR কোড নয়। পিসি স্ক্রিনের QR কোডটি স্ক্যান করুন।'
             : 'This QR code is not a valid Device Login Approval QR. Scan the QR shown on your PC or new device.'
         );
@@ -94,7 +111,7 @@ export function QrScannerModal({
       const parsed = extractDeepLinkTarget(rawText);
       if (!parsed) {
         setErrorText(
-          language === 'bn'
+          lang === 'bn'
             ? 'এই QR কোডটি Anomah Chat প্রোফাইল, গ্রুপ বা ডিভাইস অনুমোদন QR নয়।'
             : 'This QR code is not a valid Anomah Chat link or device QR.'
         );
@@ -102,21 +119,23 @@ export function QrScannerModal({
       }
       detectedRef.current = true;
       stopCamera();
-      onDetected?.({ ...parsed, isQr: true });
+      detectCb?.({ ...parsed, isQr: true });
     },
-    [language, mode, onDetected, onDeviceApproveQr, stopCamera]
+    [stopCamera]
   );
 
   const startCamera = useCallback(async () => {
     stopCamera();
     detectedRef.current = false;
+    lastScanTimeRef.current = 0;
     setErrorText(null);
     setCameraStatus('starting');
 
+    const lang = languageRef.current;
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
       setCameraStatus('unavailable');
       setErrorText(
-        language === 'bn'
+        lang === 'bn'
           ? 'এই ব্রাউজার বা ডিভাইসে লাইভ ক্যামেরা পাওয়া যায়নি। নিচে থেকে QR ছবি আপলোড করুন।'
           : 'Live camera is unavailable in this browser. Upload a QR image below instead.'
       );
@@ -133,6 +152,17 @@ export function QrScannerModal({
         audio: false,
       });
 
+      if (!mountedRef.current) {
+        stream.getTracks().forEach((track) => {
+          try {
+            track.stop();
+          } catch {
+            // ignore
+          }
+        });
+        return;
+      }
+
       streamRef.current = stream;
       const video = videoRef.current;
       if (!video) {
@@ -142,25 +172,38 @@ export function QrScannerModal({
       video.srcObject = stream;
       video.setAttribute('playsinline', 'true');
       await video.play();
+      if (!mountedRef.current) {
+        stopCamera();
+        return;
+      }
       setCameraStatus('active');
 
-      const scanFrame = () => {
-        if (detectedRef.current) return;
-        const v = videoRef.current;
-        const c = canvasRef.current;
-        if (v && c && v.readyState === v.HAVE_ENOUGH_DATA && v.videoWidth > 0 && v.videoHeight > 0) {
-          c.width = v.videoWidth;
-          c.height = v.videoHeight;
-          const ctx = c.getContext('2d', { willReadFrequently: true });
-          if (ctx) {
-            ctx.drawImage(v, 0, 0, c.width, c.height);
-            const imgData = ctx.getImageData(0, 0, c.width, c.height);
-            const code = jsQR(imgData.data, imgData.width, imgData.height, {
-              inversionAttempts: 'attemptBoth',
-            });
-            if (code?.data) {
-              handleDecodedString(code.data);
-              if (detectedRef.current) return;
+      const MAX_SCAN_DIM = 640;
+      const SCAN_INTERVAL_MS = 140;
+
+      const scanFrame = (timestamp: number) => {
+        if (detectedRef.current || !mountedRef.current) return;
+        if (timestamp - lastScanTimeRef.current >= SCAN_INTERVAL_MS) {
+          const v = videoRef.current;
+          const c = canvasRef.current;
+          if (v && c && v.readyState >= v.HAVE_ENOUGH_DATA && v.videoWidth > 0 && v.videoHeight > 0) {
+            lastScanTimeRef.current = timestamp;
+            const scale = Math.min(1, MAX_SCAN_DIM / Math.max(v.videoWidth, v.videoHeight));
+            const targetW = Math.max(1, Math.round(v.videoWidth * scale));
+            const targetH = Math.max(1, Math.round(v.videoHeight * scale));
+            if (c.width !== targetW) c.width = targetW;
+            if (c.height !== targetH) c.height = targetH;
+            const ctx = c.getContext('2d', { willReadFrequently: true });
+            if (ctx) {
+              ctx.drawImage(v, 0, 0, targetW, targetH);
+              const imgData = ctx.getImageData(0, 0, targetW, targetH);
+              const code = jsQR(imgData.data, imgData.width, imgData.height, {
+                inversionAttempts: 'attemptBoth',
+              });
+              if (code?.data) {
+                handleDecodedString(code.data);
+                if (detectedRef.current) return;
+              }
             }
           }
         }
@@ -168,28 +211,32 @@ export function QrScannerModal({
       };
       rafRef.current = requestAnimationFrame(scanFrame);
     } catch (err: unknown) {
+      if (!mountedRef.current) return;
+      const currentLang = languageRef.current;
       const errName = err instanceof DOMException ? err.name : '';
       if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
         setCameraStatus('denied');
         setErrorText(
-          language === 'bn'
+          currentLang === 'bn'
             ? 'ক্যামেরা পারমিশন দেওয়া হয়নি। সেটিংস থেকে Camera অনুমতি চালু করে আবার চেষ্টা করুন, অথবা গ্যালারি থেকে QR ছবি বেছে নিন।'
             : 'Camera permission was denied. Allow Camera access in your browser/app settings and retry, or upload a QR image.'
         );
       } else {
         setCameraStatus('unavailable');
         setErrorText(
-          language === 'bn'
+          currentLang === 'bn'
             ? 'ক্যামেরা চালু করা যায়নি। আপনি চাইলে গ্যালারি থেকে QR ছবি স্ক্যান করতে পারেন।'
             : 'Could not open camera. You can upload a QR image from your gallery instead.'
         );
       }
     }
-  }, [handleDecodedString, language, stopCamera]);
+  }, [handleDecodedString, stopCamera]);
 
   useEffect(() => {
+    mountedRef.current = true;
     startCamera();
     return () => {
+      mountedRef.current = false;
       stopCamera();
     };
   }, [startCamera, stopCamera]);
@@ -200,9 +247,24 @@ export function QrScannerModal({
     if (!file) return;
     setErrorText(null);
 
+    const readErrorMessage = () =>
+      languageRef.current === 'bn'
+        ? 'ছবিটি পড়া যায়নি। অন্য একটি স্পষ্ট QR ছবি বা স্ক্রিনশট বেছে নিন।'
+        : 'Could not read this image file. Please select a valid QR image or screenshot.';
+
     const reader = new FileReader();
+    reader.onerror = () => {
+      setErrorText(readErrorMessage());
+    };
     reader.onload = () => {
+      if (typeof reader.result !== 'string') {
+        setErrorText(readErrorMessage());
+        return;
+      }
       const img = new Image();
+      img.onerror = () => {
+        setErrorText(readErrorMessage());
+      };
       img.onload = () => {
         const canvas = canvasRef.current || document.createElement('canvas');
         const maxDim = 1024;
@@ -210,7 +272,10 @@ export function QrScannerModal({
         canvas.width = Math.max(1, Math.round(img.width * scale));
         canvas.height = Math.max(1, Math.round(img.height * scale));
         const ctx = canvas.getContext('2d', { willReadFrequently: true });
-        if (!ctx) return;
+        if (!ctx) {
+          setErrorText(readErrorMessage());
+          return;
+        }
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
         const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
         const code = jsQR(imgData.data, imgData.width, imgData.height, {
@@ -220,15 +285,13 @@ export function QrScannerModal({
           handleDecodedString(code.data);
         } else {
           setErrorText(
-            language === 'bn'
+            languageRef.current === 'bn'
               ? 'এই ছবিতে কোনো স্পষ্ট QR কোড পাওয়া যায়নি। পরিষ্কার স্ক্রিনশট বা ছবি দিন।'
               : 'No readable QR code found in this image. Try a clearer photo.'
           );
         }
       };
-      if (typeof reader.result === 'string') {
-        img.src = reader.result;
-      }
+      img.src = reader.result;
     };
     reader.readAsDataURL(file);
   };
@@ -286,7 +349,11 @@ export function QrScannerModal({
             ref={videoRef}
             muted
             playsInline
-            className={`w-full h-full object-cover ${cameraStatus === 'active' ? 'block' : 'hidden'}`}
+            className={`w-full h-full object-cover ${
+              cameraStatus === 'active'
+                ? 'opacity-100'
+                : 'opacity-0 pointer-events-none absolute inset-0'
+            }`}
           />
           <canvas ref={canvasRef} className="hidden" />
 
@@ -330,7 +397,7 @@ export function QrScannerModal({
           )}
         </div>
 
-        {cameraStatus === 'active' && errorText && (
+        {(cameraStatus === 'active' || cameraStatus === 'starting') && errorText && (
           <div className="p-2.5 bg-amber-950/60 border border-amber-500/40 rounded-xl text-xs text-amber-200 flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
             <span>{errorText}</span>

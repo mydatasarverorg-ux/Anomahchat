@@ -13,9 +13,14 @@ export function normalizePhoneNumber(phone?: string | null): string {
   return phone.trim().replace(/\s+/g, ' ').slice(0, 50);
 }
 
+export function toAsciiDigits(input?: string | null): string {
+  if (!input) return '';
+  return input.replace(/[০-৯]/g, (d) => String(d.charCodeAt(0) - 0x09e6));
+}
+
 export function extractPhoneDigits(phone?: string | null): string {
   if (!phone) return '';
-  return phone.replace(/\D/g, '');
+  return toAsciiDigits(phone).replace(/\D/g, '');
 }
 
 /**

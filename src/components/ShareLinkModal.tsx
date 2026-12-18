@@ -4,7 +4,11 @@ import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { usePlatform } from '../context/PlatformContext';
 import { useModalHistory } from '../hooks/useModalHistory';
-import { buildGroupInviteLink, buildPersonalChatLink } from '../utils/accountShortcut';
+import {
+  buildGroupInviteLink,
+  buildPersonalChatLink,
+  getPublicAppBaseUrl,
+} from '../utils/accountShortcut';
 import { downloadImageMedia, renderQrCardDataUrl } from '../utils/mediaDownload';
 import type { ChatRoom } from '../types/chat';
 import {
@@ -53,8 +57,7 @@ export function ShareLinkModal({
     }
   }, [groupChat]);
 
-  const appUrl =
-    typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : '';
+  const appUrl = getPublicAppBaseUrl();
   const personalLink = user ? buildPersonalChatLink(user) : appUrl;
   const groupLink = groupChat ? buildGroupInviteLink(groupChat.id) : appUrl;
   const activeUrl =
@@ -412,7 +415,7 @@ export function ShareLinkModal({
               </div>
             )}
 
-            {onOpenQrScanner && (
+            {features.enableQrScanner && onOpenQrScanner && (
               <button
                 type="button"
                 onClick={() => {

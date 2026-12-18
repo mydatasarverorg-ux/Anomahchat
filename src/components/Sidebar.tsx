@@ -32,6 +32,7 @@ interface SidebarProps {
   activeChatId: string | null;
   onSelectChat: (chatId: string) => void;
   onOpenNewChat: () => void;
+  onSearchUsersGlobally?: (query: string) => void;
   onOpenProfile: () => void;
   onOpenShare: () => void;
   onOpenSupport?: () => void;
@@ -49,6 +50,7 @@ export function Sidebar({
   activeChatId,
   onSelectChat,
   onOpenNewChat,
+  onSearchUsersGlobally,
   onOpenProfile,
   onOpenShare,
   onOpenSupport,
@@ -462,6 +464,28 @@ export function Sidebar({
           )}
         </div>
 
+        {!ghostUser &&
+          onSearchUsersGlobally &&
+          search.trim().length >= 2 &&
+          (features.allowUsernameSearch || features.allowPhoneDiscovery) && (
+            <button
+              type="button"
+              onClick={() => {
+                const q = search.trim();
+                setSearch('');
+                onSearchUsersGlobally(q);
+              }}
+              className="w-full px-3 py-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/25 text-emerald-300 text-[11px] font-semibold flex items-center justify-between gap-2 transition cursor-pointer"
+            >
+              <span className="truncate">
+                {language === 'bn'
+                  ? `সকল ইউজার থেকে “${search.trim()}” খুঁজুন`
+                  : `Search all users for “${search.trim()}”`}
+              </span>
+              <MessageSquarePlus className="w-3.5 h-3.5 shrink-0" />
+            </button>
+          )}
+
         {/* Segmented Filter Tabs */}
         {features.allowChatFilterTabs && (
           <div className="flex bg-slate-950/60 p-1 rounded-xl border border-slate-800/80 text-xs">
@@ -499,11 +523,25 @@ export function Sidebar({
             </p>
             <button
               type="button"
-              onClick={onOpenNewChat}
+              onClick={() => {
+                const q = search.trim();
+                if (q.length >= 2 && onSearchUsersGlobally && !ghostUser) {
+                  setSearch('');
+                  onSearchUsersGlobally(q);
+                } else {
+                  onOpenNewChat();
+                }
+              }}
               className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 shadow-xs"
             >
               <MessageSquarePlus className="w-3.5 h-3.5" />
-              <span>{t('startChatting')}</span>
+              <span>
+                {search.trim().length >= 2 && !ghostUser
+                  ? language === 'bn'
+                    ? 'সকল ইউজার থেকে খুঁজুন'
+                    : 'Search All Users'
+                  : t('startChatting')}
+              </span>
             </button>
           </div>
         ) : (

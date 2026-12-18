@@ -23,6 +23,7 @@ import {
 import { db } from '../firebase/config';
 import { handleFirestoreError, OperationType } from '../firebase/errorHandler';
 import { extractChatTargetFromInput } from '../utils/accountShortcut';
+import { toAsciiDigits } from '../utils/phoneUtils';
 import { ensureExistingUserPhoneInRegistry } from './phoneRegistryService';
 import {
   generateInitialAvatarDataUrl,
@@ -46,7 +47,7 @@ import type {
 
 export async function hashPhoneForDirectory(phone?: string | null): Promise<string | null> {
   if (!phone) return null;
-  const digits = phone.replace(/\D/g, '');
+  const digits = toAsciiDigits(phone).replace(/\D/g, '');
   if (digits.length < 7) return null;
   const canonical = digits.length >= 10 ? digits.slice(-10) : digits;
   const data = new TextEncoder().encode(`anomah_dir_phone_v1:${canonical}`);
@@ -424,10 +425,15 @@ export async function searchDirectoryUsers(
   options?: {
     allowUsernameSearch?: boolean;
     allowPhoneDiscovery?: boolean;
+    maxScanLimit?: number;
   }
 ): Promise<UserProfile[]> {
   const allowUsernameSearch = options?.allowUsernameSearch !== false;
   const allowPhoneDiscovery = options?.allowPhoneDiscovery !== false;
+  const rawScanLimit = Number(options?.maxScanLimit);
+  const scanLimit = Number.isFinite(rawScanLimit)
+    ? Math.min(500, Math.max(20, Math.round(rawScanLimit)))
+    : 50;
   const extractedLinkTarget = extractChatTargetFromInput(rawQuery);
   const trimmed = (extractedLinkTarget || rawQuery).trim();
   if (trimmed.length < 2) return [];
@@ -454,22 +460,28 @@ export async function searchDirectoryUsers(
       return Array.from(resultsMap.values());
     }
 
-    // 2. Exact privacy-preserving mobile number lookup (requires >= 7 digits, no letters)
-    const digitsOnly = trimmed.replace(/\D/g, '');
-    const looksLikePhone = !/[a-zA-Z@]/.test(trimmed) && digitsOnly.length >= 7;
+    // 2. Exact privacy-preserving mobile number lookup (requires >= 7 digits, supports Bengali digits, no letters)
+    const asciiCandidate = toAsciiDigits(trimmed);
+    const digitsOnly = asciiCandidate.replace(/\D/g, '');
+    const looksLikePhone = !/[a-zA-Z@]/.test(asciiCandidate) && digitsOnly.length >= 7;
     if (looksLikePhone) {
       if (!allowPhoneDiscovery) {
         return [];
       }
-      const phoneHash = await hashPhoneForDirectory(trimmed);
+      const phoneHash = await hashPhoneForDirectory(asciiCandidate);
       if (phoneHash) {
-        const qPhone = query(
-          collection(db, 'directory'),
-          where('phoneLookupHash', '==', phoneHash),
-          limit(5)
-        );
-        const snapPhone = await getDocs(qPhone);
-        snapPhone.forEach((d) => addResult(d.data() as DirectoryUser));
+        try {
+          const qPhone = query(
+            collection(db, 'directory'),
+            where('phoneLookupHash', '==', phoneHash),
+            where('status', '==', 'active'),
+            limit(5)
+          );
+          const snapPhone = await getDocs(qPhone);
+          snapPhone.forEach((d) => addResult(d.data() as DirectoryUser));
+        } catch (phoneErr) {
+          console.warn('Phone directory lookup notice:', phoneErr);
+        }
       }
       return Array.from(resultsMap.values());
     }
@@ -478,16 +490,21 @@ export async function searchDirectoryUsers(
       return [];
     }
 
-    // 3. Exact @username lookup (works with single-field index)
+    // 3. Exact @username lookup (includes status filter required by firestore.rules)
     const cleanHandle = trimmed.toLowerCase().replace(/^@/, '');
     if (cleanHandle.length >= 3 && !cleanHandle.includes(' ')) {
-      const qUsername = query(
-        collection(db, 'directory'),
-        where('username', '==', cleanHandle),
-        limit(5)
-      );
-      const snapUser = await getDocs(qUsername);
-      snapUser.forEach((d) => addResult(d.data() as DirectoryUser));
+      try {
+        const qUsername = query(
+          collection(db, 'directory'),
+          where('username', '==', cleanHandle),
+          where('status', '==', 'active'),
+          limit(5)
+        );
+        const snapUser = await getDocs(qUsername);
+        snapUser.forEach((d) => addResult(d.data() as DirectoryUser));
+      } catch (userErr) {
+        console.warn('Exact username lookup notice:', userErr);
+      }
     }
 
     // 4. Bounded active directory name/handle match when not strictly searching with a full link
@@ -495,7 +512,7 @@ export async function searchDirectoryUsers(
       const qActive = query(
         collection(db, 'directory'),
         where('status', '==', 'active'),
-        limit(50)
+        limit(scanLimit)
       );
       const snapActive = await getDocs(qActive);
       const needle = cleanHandle || trimmed.toLowerCase();
@@ -1431,34 +1448,18 @@ export async function isUsernameAvailable(username: string, currentUserId?: stri
   const clean = username.trim().toLowerCase().replace(/^@/, '');
   if (!clean || clean.length < 3) return false;
   try {
-    try {
-      const q = query(
-        collection(db, 'directory'),
-        where('username', '==', clean),
-        where('status', 'in', ['active', 'scheduled_for_deletion'])
-      );
-      const snap = await getDocs(q);
-      if (snap.empty) return true;
-      if (currentUserId && snap.docs.length === 1 && snap.docs[0].id === currentUserId) {
-        return true;
-      }
-      return false;
-    } catch {
-      // Fallback if composite index on (username, status) is not provisioned yet
-      const qFallback = query(
-        collection(db, 'directory'),
-        where('status', 'in', ['active', 'scheduled_for_deletion'])
-      );
-      const snap = await getDocs(qFallback);
-      const matches = snap.docs.filter(
-        (d) => ((d.data() as DirectoryUser).username || '').toLowerCase() === clean
-      );
-      if (matches.length === 0) return true;
-      if (currentUserId && matches.length === 1 && matches[0].id === currentUserId) {
-        return true;
-      }
-      return false;
+    const q = query(
+      collection(db, 'directory'),
+      where('username', '==', clean),
+      where('status', 'in', ['active', 'scheduled_for_deletion']),
+      limit(5)
+    );
+    const snap = await getDocs(q);
+    if (snap.empty) return true;
+    if (currentUserId && snap.docs.length === 1 && snap.docs[0].id === currentUserId) {
+      return true;
     }
+    return false;
   } catch (err) {
     console.warn('Error checking username:', err);
     return false;
@@ -1476,17 +1477,22 @@ export async function findDirectoryUserByIdentifier(identifier: string): Promise
 
   try {
     if (!isUidPrefix) {
-      const qUsername = query(
-        collection(db, 'directory'),
-        where('username', '==', clean),
-        limit(3)
-      );
-      const snapUser = await getDocs(qUsername);
-      const activeMatch = snapUser.docs
-        .map((d) => d.data() as DirectoryUser)
-        .find((u) => u.status === 'active');
-      if (activeMatch) {
-        return activeMatch;
+      try {
+        const qUsername = query(
+          collection(db, 'directory'),
+          where('username', '==', clean),
+          where('status', '==', 'active'),
+          limit(3)
+        );
+        const snapUser = await getDocs(qUsername);
+        const activeMatch = snapUser.docs
+          .map((d) => d.data() as DirectoryUser)
+          .find((u) => u.status === 'active');
+        if (activeMatch) {
+          return activeMatch;
+        }
+      } catch (usernameErr) {
+        console.warn('Username directory lookup notice:', usernameErr);
       }
     }
 
@@ -1843,6 +1849,30 @@ export async function getFriendshipBetween(uidA: string, uidB: string): Promise<
   }
 }
 
+export async function fetchDirectoryProfilesByIds(
+  userIds: string[]
+): Promise<Map<string, DirectoryUser>> {
+  const uniqueIds = Array.from(new Set(userIds.filter((id) => Boolean(id && id.trim())))).slice(
+    0,
+    40
+  );
+  const map = new Map<string, DirectoryUser>();
+  if (uniqueIds.length === 0) return map;
+
+  const results = await Promise.allSettled(
+    uniqueIds.map((uid) => getDoc(doc(db, 'directory', uid)))
+  );
+  results.forEach((res) => {
+    if (res.status === 'fulfilled' && res.value.exists()) {
+      const data = res.value.data() as DirectoryUser;
+      if (data?.userId) {
+        map.set(data.userId, data);
+      }
+    }
+  });
+  return map;
+}
+
 export async function sendFriendRequest(
   currentUser: UserProfile,
   partner: Pick<UserProfile, 'userId' | 'displayName' | 'photoURL' | 'username' | 'isBanned'>,
@@ -1875,7 +1905,15 @@ export async function sendFriendRequest(
     snapAll.forEach((docItem) => {
       const f = docItem.data() as Friendship;
       if (f.requesterId !== currentUser.userId) return;
-      const ts = new Date(f.updatedAt || f.createdAt).getTime();
+      const sentTimestampSource = f.lastRequestedAt
+        ? f.lastRequestedAt
+        : f.status === 'pending'
+        ? f.updatedAt || f.createdAt
+        : f.status === 'blocked'
+        ? ''
+        : f.createdAt;
+      if (!sentTimestampSource) return;
+      const ts = new Date(sentTimestampSource).getTime();
       if (Number.isFinite(ts) && ts >= cutoff) {
         sentLast24h += 1;
       }
@@ -1908,6 +1946,7 @@ export async function sendFriendRequest(
         source,
         requesterProfile: toFriendshipPreview(currentUser),
         receiverProfile: toFriendshipPreview(partner),
+        lastRequestedAt: nowIso,
         updatedAt: nowIso,
       });
       return {
@@ -1918,6 +1957,7 @@ export async function sendFriendRequest(
         source,
         requesterProfile: toFriendshipPreview(currentUser),
         receiverProfile: toFriendshipPreview(partner),
+        lastRequestedAt: nowIso,
         updatedAt: nowIso,
       };
     }
@@ -1934,6 +1974,7 @@ export async function sendFriendRequest(
       source,
       requesterProfile: toFriendshipPreview(currentUser),
       receiverProfile: toFriendshipPreview(partner),
+      lastRequestedAt: nowIso,
       createdAt: nowIso,
       updatedAt: nowIso,
     };
@@ -1945,6 +1986,7 @@ export async function sendFriendRequest(
       error instanceof Error &&
       (error.message.includes('Daily friend request limit') ||
         error.message.includes('blocked') ||
+        error.message.includes('suspended') ||
         error.message.includes('Cannot send friend request'))
     ) {
       throw error;

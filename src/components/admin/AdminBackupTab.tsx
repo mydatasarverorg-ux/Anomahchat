@@ -394,7 +394,7 @@ export function AdminBackupTab({
     : 0;
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto pb-8">
+    <div className="space-y-6 max-w-6xl mx-auto pb-8">
       {/* Zero Data Leak & Admin Isolation Guarantee */}
       <div className="bg-emerald-950/30 border border-emerald-500/30 rounded-2xl p-4 flex items-start gap-3">
         <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />

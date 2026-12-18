@@ -138,7 +138,7 @@ export function AdminSupportTab({ language, adminEmail, tickets }: AdminSupportT
                     setReplyDraft(t.adminReply || '');
                   }}
                   className={`w-full p-3.5 text-left transition cursor-pointer ${
-                    isSelected ? 'bg-slate-800/80' : 'hover:bg-slate-900/80'
+                    isSelected ? 'bg-slate-800/80' : 'hover:bg-slate-800/40'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">

@@ -303,6 +303,7 @@ function PhoneNumberGate() {
   const { features } = usePlatform();
   const [phone, setPhone] = useState('');
   const [usernameInput, setUsernameInput] = useState(user?.username || '');
+  const [allowPhoneDiscovery, setAllowPhoneDiscovery] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -321,7 +322,11 @@ function PhoneNumberGate() {
     }
     setSaving(true);
     try {
-      await savePhoneNumber(phoneCheck.normalized, !user?.username && usernameInput.trim() ? usernameInput.trim() : undefined);
+      await savePhoneNumber(
+        phoneCheck.normalized,
+        !user?.username && usernameInput.trim() ? usernameInput.trim() : undefined,
+        features.allowPhoneDiscovery ? allowPhoneDiscovery : false
+      );
     } catch (err: unknown) {
       setError(
         extractReadableFirestoreError(
@@ -399,6 +404,38 @@ function PhoneNumberGate() {
                   className="w-full pl-10 pr-3 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
                 />
               </div>
+            </div>
+          )}
+
+          {features.allowPhoneDiscovery && (
+            <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-slate-200">
+                  {language === 'bn'
+                    ? 'সঠিক নম্বর দিয়ে বন্ধুদের খুঁজতে দিন'
+                    : 'Allow friends to find me by exact number'}
+                </div>
+                <p className="text-[10px] text-slate-400 mt-0.5 leading-snug">
+                  {language === 'bn'
+                    ? 'পরে প্রোফাইল → প্রাইভেসি থেকে যেকোনো সময় বন্ধ করতে পারবেন।'
+                    : 'You can turn this off anytime in Profile → Privacy & Security.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={allowPhoneDiscovery}
+                onClick={() => setAllowPhoneDiscovery((prev) => !prev)}
+                className={`w-10 h-5 rounded-full transition relative shrink-0 cursor-pointer ${
+                  allowPhoneDiscovery ? 'bg-emerald-500' : 'bg-slate-700'
+                }`}
+              >
+                <span
+                  className={`block w-3.5 h-3.5 bg-white rounded-full shadow transition-transform ${
+                    allowPhoneDiscovery ? 'translate-x-5' : 'translate-x-1'
+                  }`}
+                />
+              </button>
             </div>
           )}
 
@@ -585,6 +622,7 @@ function ChatDashboard({ user }: { user: UserProfile }) {
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [selectedChat, setSelectedChat] = useState<ChatRoom | null>(null);
   const [showNewChat, setShowNewChat] = useState(false);
+  const [newChatInitialSearch, setNewChatInitialSearch] = useState('');
   const [showRequests, setShowRequests] = useState(false);
   const [showQrScanner, setShowQrScanner] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
@@ -1560,7 +1598,14 @@ function ChatDashboard({ user }: { user: UserProfile }) {
               const found = chats.find((c) => c.id === id);
               if (found) setSelectedChat(found);
             }}
-            onOpenNewChat={() => setShowNewChat(true)}
+            onOpenNewChat={() => {
+              setNewChatInitialSearch('');
+              setShowNewChat(true);
+            }}
+            onSearchUsersGlobally={(q) => {
+              setNewChatInitialSearch(q);
+              setShowNewChat(true);
+            }}
             onOpenProfile={() => {
               setProfileInitialTab('profile');
               setShowProfile(true);
@@ -1817,11 +1862,16 @@ function ChatDashboard({ user }: { user: UserProfile }) {
         <NewChatModal
           existingChats={chats}
           friendships={friendships}
-          onClose={() => setShowNewChat(false)}
+          initialSearch={newChatInitialSearch}
+          onClose={() => {
+            setShowNewChat(false);
+            setNewChatInitialSearch('');
+          }}
           onSelectChat={(room) => {
             setActiveChatId(room.id);
             setSelectedChat(room);
             setShowNewChat(false);
+            setNewChatInitialSearch('');
           }}
           onStartDirectCall={(room, partner, callType) => {
             setActiveChatId(room.id);

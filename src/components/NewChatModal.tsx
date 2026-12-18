@@ -13,12 +13,14 @@ import {
   acceptFriendRequest,
   cancelFriendRequest,
   getFriendshipId,
+  fetchDirectoryProfilesByIds,
   searchPublicGroups,
   joinPublicGroupDirect,
   requestToJoinPublicGroup,
 } from '../services/chatService';
 import type {
   UserProfile,
+  DirectoryUser,
   ChatRoom,
   Friendship,
   PublicGroupSummary,
@@ -47,6 +49,7 @@ import {
 interface NewChatModalProps {
   existingChats: ChatRoom[];
   friendships: Friendship[];
+  initialSearch?: string;
   onClose: () => void;
   onSelectChat: (chat: ChatRoom) => void;
   onStartDirectCall?: (chat: ChatRoom, partner: UserProfile, type: 'audio' | 'video') => void;
@@ -57,6 +60,7 @@ interface NewChatModalProps {
 export function NewChatModal({
   existingChats,
   friendships,
+  initialSearch = '',
   onClose,
   onSelectChat,
   onStartDirectCall,
@@ -66,7 +70,7 @@ export function NewChatModal({
   const { user } = useAuth();
   const { t, language } = useLanguage();
   const { features } = usePlatform();
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialSearch);
   const [searchResults, setSearchResults] = useState<UserProfile[]>([]);
   const [searching, setSearching] = useState(false);
   const [mode, setMode] = useState<'direct' | 'group' | 'public_groups'>('direct');
@@ -112,6 +116,37 @@ export function NewChatModal({
     return map;
   }, [friendships, user]);
 
+  const acceptedFriendIdsKey = useMemo(() => {
+    if (!user) return '';
+    return friendships
+      .filter((f) => f.status === 'accepted')
+      .map((f) => (f.requesterId === user.userId ? f.receiverId : f.requesterId))
+      .sort()
+      .slice(0, 40)
+      .join(',');
+  }, [friendships, user]);
+
+  const [liveFriendProfiles, setLiveFriendProfiles] = useState<Map<string, DirectoryUser>>(
+    () => new Map()
+  );
+
+  useEffect(() => {
+    if (!acceptedFriendIdsKey) {
+      setLiveFriendProfiles(new Map());
+      return;
+    }
+    let cancelled = false;
+    const ids = acceptedFriendIdsKey.split(',').filter(Boolean);
+    fetchDirectoryProfilesByIds(ids).then((map) => {
+      if (!cancelled) {
+        setLiveFriendProfiles(map);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [acceptedFriendIdsKey]);
+
   // Strictly accepted friends (required for Private & Public group member selection)
   const acceptedFriends = useMemo<UserProfile[]>(() => {
     if (!user) return [];
@@ -121,19 +156,27 @@ export function NewChatModal({
       const isRequester = f.requesterId === user.userId;
       const partnerId = isRequester ? f.receiverId : f.requesterId;
       const preview = isRequester ? f.receiverProfile : f.requesterProfile;
+      const live = liveFriendProfiles.get(partnerId);
+      const displayName = live?.displayName || preview?.displayName || 'Friend';
       list.push({
         userId: partnerId,
-        displayName: preview?.displayName || 'Friend',
+        displayName,
         email: '',
         photoURL:
+          live?.photoURL ||
           preview?.photoURL ||
-          generateInitialAvatarDataUrl(preview?.displayName || 'Friend', { seed: partnerId }),
-        username: preview?.username,
+          generateInitialAvatarDataUrl(displayName, { seed: partnerId }),
+        username: live?.username || preview?.username,
+        about: live?.about,
+        isOnline: live?.isOnline,
+        lastSeen: live?.lastSeen,
+        isBanned: live?.isBanned,
+        status: live?.status || 'active',
         createdAt: f.createdAt,
       });
     }
     return list;
-  }, [friendships, user]);
+  }, [friendships, user, liveFriendProfiles]);
 
   // Accepted friends + legacy active direct chats (excluding declined/blocked/pending)
   const directConnections = useMemo<UserProfile[]>(() => {
@@ -185,6 +228,7 @@ export function NewChatModal({
         const matches = await searchDirectoryUsers(user.userId, trimmed, {
           allowUsernameSearch: features.allowUsernameSearch,
           allowPhoneDiscovery: features.allowPhoneDiscovery,
+          maxScanLimit: features.directorySearchScanLimit,
         });
         if (!cancelled) {
           setSearchResults(matches);
@@ -198,7 +242,14 @@ export function NewChatModal({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [search, user, mode, features.allowUsernameSearch, features.allowPhoneDiscovery]);
+  }, [
+    search,
+    user,
+    mode,
+    features.allowUsernameSearch,
+    features.allowPhoneDiscovery,
+    features.directorySearchScanLimit,
+  ]);
 
   // Public groups search when on 'public_groups' tab
   useEffect(() => {
@@ -896,8 +947,17 @@ export function NewChatModal({
               </p>
               <p className="text-[11px] text-slate-500 leading-relaxed">
                 {isSearchActive
-                  ? language === 'bn'
-                    ? 'সঠিক @ইউজারনেম, বন্ধুর সম্পূর্ণ মোবাইল নম্বর, অথবা শেয়ার করা লিংক দিয়ে খুঁজুন।'
+                  ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(search.trim())
+                    ? language === 'bn'
+                      ? 'গোপনীয়তার কারণে ইমেইল দিয়ে সার্চ করা যায় না। অনুগ্রহ করে @ইউজারনেম, নাম, মোবাইল নম্বর বা চ্যাট লিংক দিয়ে খুঁজুন।'
+                      : 'Email search is disabled for privacy. Try @username, display name, mobile number, or chat link.'
+                    : !/[a-zA-Z@]/.test(search.trim().replace(/[০-৯]/g, (d) => String(d.charCodeAt(0) - 0x09e6))) &&
+                      search.trim().replace(/[০-৯]/g, (d) => String(d.charCodeAt(0) - 0x09e6)).replace(/\D/g, '').length >= 7
+                    ? language === 'bn'
+                      ? 'মোবাইল নম্বর দিয়ে খুঁজতে হলে ওই ইউজারকে Profile → Privacy & Security থেকে ফোন ডিসকভারি চালু রাখতে হবে।'
+                      : 'To be found by phone number, that user must enable phone discovery in Profile → Privacy & Security.'
+                    : language === 'bn'
+                    ? 'সঠিক @ইউজারনেম, বন্ধুর সম্পূর্ণ মোবাইল নম্বর, অথবা শেয়ার করা চ্যাট লিংক দিয়ে খুঁজুন।'
                     : 'Try exact @username, full mobile number, display name, or personal link.'
                   : language === 'bn'
                   ? 'রিকোয়েস্ট একসেপ্ট হওয়ার পর এখানে চ্যাট ও কলের জন্য ফ্রেন্ড লিস্ট দেখতে পাবেন।'
@@ -909,7 +969,8 @@ export function NewChatModal({
               const isSuspended = Boolean(u.isBanned);
               const presence = formatLastSeenStatus(u.lastSeen, u.isOnline);
               const rel = friendshipByPartnerId.get(u.userId);
-              const isFriend = canChatDirectly(u.userId);
+              const canMessage = canChatDirectly(u.userId);
+              const isAcceptedFriend = rel?.status === 'accepted';
               const isBlocked = rel?.status === 'blocked';
               const isPending = rel?.status === 'pending';
               const isIncomingPending = isPending && rel?.receiverId === user?.userId;
@@ -921,14 +982,14 @@ export function NewChatModal({
                   key={u.userId}
                   onClick={() => {
                     if (isSuspended || isBlocked) return;
-                    if (isFriend) {
+                    if (canMessage) {
                       handleStartDirectChat(u);
                     }
                   }}
                   className={`flex items-center gap-2.5 p-2.5 rounded-xl transition border ${
                     isSuspended || isBlocked
                       ? 'opacity-65 cursor-not-allowed bg-slate-800/20 border-slate-800'
-                      : isFriend
+                      : canMessage
                       ? 'bg-slate-800/40 hover:bg-slate-800 border-slate-700/50 cursor-pointer'
                       : 'bg-slate-900/70 border-slate-800'
                   }`}
@@ -942,7 +1003,7 @@ export function NewChatModal({
                       alt={u.displayName}
                       className="w-9 h-9 rounded-full bg-slate-700 object-cover"
                     />
-                    {presence.isOnline && !isSuspended && isFriend && (
+                    {presence.isOnline && !isSuspended && isAcceptedFriend && (
                       <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-500 border-2 border-slate-900 rounded-full" />
                     )}
                   </div>
@@ -967,7 +1028,7 @@ export function NewChatModal({
                           <ShieldBan className="w-3 h-3" />
                           <span>{language === 'bn' ? 'ব্লকড' : 'Blocked'}</span>
                         </span>
-                      ) : isFriend ? (
+                      ) : isAcceptedFriend ? (
                         <>
                           {onStartDirectCall && (
                             <>
@@ -995,51 +1056,127 @@ export function NewChatModal({
                               )}
                             </>
                           )}
-                          {features.enableFriendsSystem && rel?.status !== 'accepted' && !existingDirectPartnerIds.has(u.userId) && (
+                          <button
+                            type="button"
+                            disabled={creating}
+                            onClick={() => handleStartDirectChat(u)}
+                            title={language === 'bn' ? 'মেসেজ পাঠান' : 'Message'}
+                            className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition"
+                          >
+                            <MessageSquare className="w-3 h-3" />
+                            <span>{language === 'bn' ? 'চ্যাট' : 'Chat'}</span>
+                          </button>
+                        </>
+                      ) : features.enableFriendsSystem && isIncomingPending && rel ? (
+                        <>
+                          {canMessage && (
                             <button
                               type="button"
                               disabled={creating}
                               onClick={() => handleStartDirectChat(u)}
                               title={language === 'bn' ? 'মেসেজ পাঠান' : 'Message'}
-                              className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition"
+                              className="p-1.5 rounded-lg bg-slate-900/80 hover:bg-emerald-600 text-slate-300 hover:text-white border border-slate-700/70 transition cursor-pointer"
                             >
-                              <MessageSquare className="w-3 h-3" />
-                              <span>{language === 'bn' ? 'চ্যাট' : 'Chat'}</span>
+                              <MessageSquare className="w-3.5 h-3.5" />
                             </button>
                           )}
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleAcceptRequest(rel, u)}
+                            className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition"
+                          >
+                            {isBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
+                            <span>{language === 'bn' ? 'একসেপ্ট' : 'Accept'}</span>
+                          </button>
                         </>
-                      ) : !features.enableFriendsSystem ? null : isIncomingPending && rel ? (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => handleAcceptRequest(rel, u)}
-                          className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition"
-                        >
-                          {isBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
-                          <span>{language === 'bn' ? 'একসেপ্ট' : 'Accept'}</span>
-                        </button>
-                      ) : isOutgoingPending ? (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => handleCancelRequest(u.userId)}
-                          className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-rose-500/20 text-amber-300 hover:text-rose-300 border border-amber-500/30 text-[10px] font-bold flex items-center gap-1 cursor-pointer transition"
-                          title={language === 'bn' ? 'রিকোয়েস্ট বাতিল করুন' : 'Cancel request'}
-                        >
-                          {isBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Clock className="w-3 h-3" />}
-                          <span>{language === 'bn' ? 'পেন্ডিং' : 'Pending'}</span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => handleSendFriendRequest(u)}
-                          className="px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/30 text-[11px] font-bold flex items-center gap-1 cursor-pointer transition"
-                        >
-                          {isBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <UserPlus className="w-3 h-3" />}
-                          <span>{language === 'bn' ? 'রিকোয়েস্ট' : 'Add Friend'}</span>
-                        </button>
-                      )}
+                      ) : features.enableFriendsSystem && isOutgoingPending ? (
+                        <>
+                          {canMessage && (
+                            <button
+                              type="button"
+                              disabled={creating}
+                              onClick={() => handleStartDirectChat(u)}
+                              title={language === 'bn' ? 'মেসেজ পাঠান' : 'Message'}
+                              className="p-1.5 rounded-lg bg-slate-900/80 hover:bg-emerald-600 text-slate-300 hover:text-white border border-slate-700/70 transition cursor-pointer"
+                            >
+                              <MessageSquare className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleCancelRequest(u.userId)}
+                            className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-rose-500/20 text-amber-300 hover:text-rose-300 border border-amber-500/30 text-[10px] font-bold flex items-center gap-1 cursor-pointer transition"
+                            title={language === 'bn' ? 'রিকোয়েস্ট বাতিল করুন' : 'Cancel request'}
+                          >
+                            {isBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Clock className="w-3 h-3" />}
+                            <span>{language === 'bn' ? 'পেন্ডিং' : 'Pending'}</span>
+                          </button>
+                        </>
+                      ) : features.enableFriendsSystem ? (
+                        <>
+                          {canMessage && (
+                            <button
+                              type="button"
+                              disabled={creating}
+                              onClick={() => handleStartDirectChat(u)}
+                              title={language === 'bn' ? 'মেসেজ পাঠান' : 'Message'}
+                              className="p-1.5 rounded-lg bg-slate-900/80 hover:bg-emerald-600 text-slate-300 hover:text-white border border-slate-700/70 transition cursor-pointer"
+                            >
+                              <MessageSquare className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleSendFriendRequest(u)}
+                            className="px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/30 text-[11px] font-bold flex items-center gap-1 cursor-pointer transition"
+                          >
+                            {isBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <UserPlus className="w-3 h-3" />}
+                            <span>{language === 'bn' ? 'রিকোয়েস্ট' : 'Add Friend'}</span>
+                          </button>
+                        </>
+                      ) : canMessage ? (
+                        <>
+                          {onStartDirectCall && (
+                            <>
+                              {features.enableAudioCalls && (
+                                <button
+                                  type="button"
+                                  disabled={creating}
+                                  onClick={() => handleStartDirectChat(u, 'audio')}
+                                  title={t('audioCall')}
+                                  className="p-1.5 rounded-lg bg-slate-900/80 hover:bg-emerald-600 text-slate-300 hover:text-white border border-slate-700/70 transition cursor-pointer"
+                                >
+                                  <Phone className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              {features.enableVideoCalls && (
+                                <button
+                                  type="button"
+                                  disabled={creating}
+                                  onClick={() => handleStartDirectChat(u, 'video')}
+                                  title={t('videoCall')}
+                                  className="p-1.5 rounded-lg bg-slate-900/80 hover:bg-emerald-600 text-slate-300 hover:text-white border border-slate-700/70 transition cursor-pointer"
+                                >
+                                  <Video className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            disabled={creating}
+                            onClick={() => handleStartDirectChat(u)}
+                            title={language === 'bn' ? 'মেসেজ পাঠান' : 'Message'}
+                            className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer transition"
+                          >
+                            <MessageSquare className="w-3 h-3" />
+                            <span>{language === 'bn' ? 'চ্যাট' : 'Chat'}</span>
+                          </button>
+                        </>
+                      ) : null}
                     </div>
                   )}
                 </div>

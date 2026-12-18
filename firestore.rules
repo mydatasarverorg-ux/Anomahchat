@@ -54,9 +54,9 @@ service cloud.firestore {
     }
 
     function isFriendshipRequiredToChat() {
-      return !exists(/databases/$(database)/documents/app_settings/platform_controls)
-        || !('requireFriendshipToChat' in get(/databases/$(database)/documents/app_settings/platform_controls).data)
-        || get(/databases/$(database)/documents/app_settings/platform_controls).data.requireFriendshipToChat != false;
+      return exists(/databases/$(database)/documents/app_settings/platform_controls)
+        && ('requireFriendshipToChat' in get(/databases/$(database)/documents/app_settings/platform_controls).data)
+        && get(/databases/$(database)/documents/app_settings/platform_controls).data.requireFriendshipToChat == true;
     }
 
     function getPhoneChangeCooldownMs() {
@@ -320,7 +320,7 @@ service cloud.firestore {
       return data.keys().hasAll(['id', 'userIds', 'requesterId', 'receiverId', 'status', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
           'id', 'userIds', 'requesterId', 'receiverId', 'status', 'blockedBy',
-          'source', 'requesterProfile', 'receiverProfile', 'createdAt', 'updatedAt'
+          'source', 'requesterProfile', 'receiverProfile', 'lastRequestedAt', 'createdAt', 'updatedAt'
         ])
         && data.userIds is list && data.userIds.size() == 2
         && data.userIds[0] is string && data.userIds[1] is string
@@ -335,6 +335,7 @@ service cloud.firestore {
         && (!('source' in data) || data.source in ['search', 'qr', 'link'])
         && (!('requesterProfile' in data) || data.requesterProfile is map)
         && (!('receiverProfile' in data) || data.receiverProfile is map)
+        && (!('lastRequestedAt' in data) || data.lastRequestedAt == null || (data.lastRequestedAt is string && data.lastRequestedAt.size() <= 64))
         && data.createdAt is string && data.createdAt.size() <= 64
         && data.updatedAt is string && data.updatedAt.size() <= 64;
     }
@@ -704,7 +705,7 @@ service cloud.firestore {
           'allowChatFilterTabs', 'maxMessageLength', 'enableAudioCalls', 'enableVideoCalls',
           'maxCallDurationMinutes', 'allowGroupCreation', 'allowPublicGroups', 'allowGroupJoinRequests',
           'allowGroupInfoEditing', 'allowGroupAdminManagement', 'maxGroupMembers', 'maxGroupsPerUser',
-          'allowPhoneDiscovery', 'allowUsernameSearch', 'requireFriendshipToChat', 'allowUserBlocking',
+          'allowPhoneDiscovery', 'allowUsernameSearch', 'directorySearchScanLimit', 'requireFriendshipToChat', 'allowUserBlocking',
           'maxFriendRequestsPerDay', 'allowNewSignups', 'enableGoogleSignIn', 'enableEmailPasswordSignIn',
           'allowQuickTapSavedAccounts', 'maxAccountsPerPhone', 'phoneChangeCooldownDays', 'accountDeleteGraceDays',
           'allowProfileNameEdit', 'allowAvatarUpload', 'allowUsernameChange', 'allowAboutBioEdit',
@@ -716,6 +717,7 @@ service cloud.firestore {
         && data.enableMailSystem is bool
         && (!('allowQrDownload' in data) || data.allowQrDownload is bool)
         && (!('allowImageDownload' in data) || data.allowImageDownload is bool)
+        && (!('directorySearchScanLimit' in data) || (data.directorySearchScanLimit is number && data.directorySearchScanLimit >= 20 && data.directorySearchScanLimit <= 500))
         && data.updatedAt is string && data.updatedAt.size() <= 64
         && data.updatedBy is string && data.updatedBy.size() <= 150
         && (!('reservedMailHandles' in data) || (data.reservedMailHandles is list && data.reservedMailHandles.size() <= 80 && (data.reservedMailHandles.size() == 0 || data.reservedMailHandles[0] is string)))
@@ -1247,7 +1249,7 @@ service cloud.firestore {
             incoming().requesterId == request.auth.uid &&
             incoming().status == 'pending' &&
             (!('blockedBy' in incoming()) || incoming().blockedBy == null) &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['requesterId', 'receiverId', 'status', 'source', 'requesterProfile', 'receiverProfile', 'updatedAt'])) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['requesterId', 'receiverId', 'status', 'source', 'requesterProfile', 'receiverProfile', 'lastRequestedAt', 'updatedAt'])) ||
           // Action 3: Unfriend an accepted friendship (transitions cleanly to declined so DMs lock)
           (existing().status == 'accepted' &&
             incoming().status == 'declined' &&

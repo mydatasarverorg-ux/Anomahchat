@@ -88,7 +88,7 @@ export function AdminSecurityPolicyTab({
   ]);
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto">
+    <div className="space-y-6 max-w-6xl mx-auto">
       {/* Page Title */}
       <div className="pb-3 border-b border-slate-800">
         <h3 className="text-sm font-bold text-white">

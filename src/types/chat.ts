@@ -354,6 +354,7 @@ export interface PlatformFeatureConfig {
   maxGroupsPerUser: number;
   allowPhoneDiscovery: boolean;
   allowUsernameSearch: boolean;
+  directorySearchScanLimit: number;
   requireFriendshipToChat: boolean;
   allowUserBlocking: boolean;
   maxFriendRequestsPerDay: number;
@@ -606,6 +607,7 @@ export interface Friendship {
   source?: 'search' | 'qr' | 'link';
   requesterProfile?: FriendshipPartyPreview;
   receiverProfile?: FriendshipPartyPreview;
+  lastRequestedAt?: string;
   createdAt: string;
   updatedAt: string;
 }

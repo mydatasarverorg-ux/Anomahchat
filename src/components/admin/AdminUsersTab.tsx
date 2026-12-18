@@ -72,7 +72,7 @@ export function AdminUsersTab({
   const bn = language === 'bn';
 
   return (
-    <div className="space-y-4 max-w-5xl mx-auto">
+    <div className="space-y-4 max-w-6xl mx-auto">
       {/* Slim Global Policy Strip (Full settings live cleanly in Security Policy tab) */}
       {globalSecuritySettings && onOpenSecurityPolicy && (
         <div className="px-4 py-2.5 bg-slate-950/60 border border-slate-800 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs">

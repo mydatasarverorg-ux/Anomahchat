@@ -88,10 +88,11 @@ export function AdminChatAuditTab({
               )}
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-sky-400 bg-sky-500/15 px-2 py-0.5 rounded-full border border-sky-500/30">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[11px] font-semibold text-sky-400">
                   {t('viewingChatsForUser')}
                 </span>
+                <span className="text-slate-600" aria-hidden="true">·</span>
                 <span className="text-xs sm:text-sm font-bold text-white truncate">
                   {targetUserChatFilter.displayName}
                 </span>
@@ -122,8 +123,8 @@ export function AdminChatAuditTab({
           }`}
         >
           <div className="space-y-1">
-            <label className="text-[10px] font-semibold text-slate-400 flex items-center gap-1 uppercase tracking-wider">
-              <Users className="w-3 h-3 text-sky-400" />
+            <label className="text-[11px] font-medium text-slate-400 flex items-center gap-1.5">
+              <Users className="w-3.5 h-3.5 text-sky-400" />
               <span>{t('filterByUserLabel')}</span>
             </label>
             <select
@@ -152,7 +153,7 @@ export function AdminChatAuditTab({
           </div>
 
           <div className="flex items-center justify-between pt-1 border-t border-slate-800/80">
-            <h4 className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">
+            <h4 className="text-[11.5px] font-semibold text-slate-300 tabular-nums">
               {t('allPlatformChats')} ({filteredChats.length})
             </h4>
             <div className="flex gap-1">

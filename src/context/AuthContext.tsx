@@ -1663,6 +1663,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const phoneLookupHash = discoverableByPhone ? await hashPhoneForDirectory(cleanPhone) : null;
     await syncDirectoryEntry(user.userId, {
+      userId: user.userId,
+      displayName: user.displayName || 'User',
+      photoURL: sanitizeAvatarUrl(user.photoURL, user.displayName, user.userId),
+      about: user.about || 'Available | Using Anomah Chat',
+      status: user.status || 'active',
       ...(cleanUsername && cleanUsername !== user.username ? { username: cleanUsername } : {}),
       phoneLookupHash,
     });

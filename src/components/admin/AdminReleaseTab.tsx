@@ -50,7 +50,7 @@ export function AdminReleaseTab({
   const urlValid = isAllowedApkUrl(releaseApkUrl);
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto">
+    <div className="space-y-6 max-w-6xl mx-auto">
       <div className="bg-slate-950/60 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-start gap-3">
           <div className="w-10 h-10 rounded-xl bg-slate-900 text-emerald-400 flex items-center justify-center shrink-0 border border-slate-800">
@@ -76,7 +76,7 @@ export function AdminReleaseTab({
             {language === 'bn' ? 'বর্তমান অ্যাপ বিল্ড' : 'Current App Build'}
           </span>
           <span className="text-xs font-mono tabular-nums font-bold text-emerald-400">
-            v{APP_VERSION.versionName} ({APP_VERSION.versionCode})
+            {APP_VERSION.versionName} ({APP_VERSION.versionCode})
           </span>
         </div>
       </div>
@@ -86,7 +86,7 @@ export function AdminReleaseTab({
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-200">
+            <h4 className="text-[13px] font-semibold text-white">
               {language === 'bn' ? 'লাইভ অ্যাক্টিভ রিলিজ (ক্লাউডে সেভ করা)' : 'Live Active Release (Cloud Synced)'}
             </h4>
           </div>
@@ -200,7 +200,7 @@ export function AdminReleaseTab({
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
           <div className="flex items-center gap-2">
             <Rocket className="w-4 h-4 text-emerald-400" />
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-200">
+            <h4 className="text-[13px] font-semibold text-white">
               {language === 'bn' ? 'নতুন APK রিলিজ প্রকাশ ফর্ম' : 'Publish New APK Release'}
             </h4>
           </div>

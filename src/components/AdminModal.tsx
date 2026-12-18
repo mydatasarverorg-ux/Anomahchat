@@ -1332,59 +1332,59 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
 
   const breadcrumbMeta: Record<AdminTabId, { group: string; label: string }> = {
     overview: {
-      group: language === 'bn' ? 'মনিটরিং' : 'Monitoring',
+      group: language === 'bn' ? 'ড্যাশবোর্ড' : 'Dashboard',
       label: t('adminTabOverview'),
     },
+    users: {
+      group: language === 'bn' ? 'তদারকি ও সহায়তা' : 'Moderation & Support',
+      label: t('adminTabUsers'),
+    },
     chat_audit: {
-      group: language === 'bn' ? 'মনিটরিং' : 'Monitoring',
+      group: language === 'bn' ? 'তদারকি ও সহায়তা' : 'Moderation & Support',
       label: t('adminTabChatAudit'),
     },
     mail_audit: {
-      group: language === 'bn' ? 'মনিটরিং' : 'Monitoring',
+      group: language === 'bn' ? 'তদারকি ও সহায়তা' : 'Moderation & Support',
       label: t('adminTabMailAudit'),
     },
     reports: {
-      group: language === 'bn' ? 'মনিটরিং' : 'Monitoring',
+      group: language === 'bn' ? 'তদারকি ও সহায়তা' : 'Moderation & Support',
       label: t('adminTabReports'),
     },
-    users: {
-      group: language === 'bn' ? 'ইউজার ও সুরক্ষা' : 'Users & Safety',
-      label: t('adminTabUsers'),
-    },
-    recovery: {
-      group: language === 'bn' ? 'ইউজার ও সুরক্ষা' : 'Users & Safety',
-      label: t('adminTabRecovery'),
-    },
     support: {
-      group: language === 'bn' ? 'ইউজার ও সুরক্ষা' : 'Users & Safety',
+      group: language === 'bn' ? 'তদারকি ও সহায়তা' : 'Moderation & Support',
       label: language === 'bn' ? 'সাপোর্ট ইনবক্স' : 'Support Inbox',
     },
-    security_policy: {
-      group: language === 'bn' ? 'ইউজার ও সুরক্ষা' : 'Users & Safety',
-      label: language === 'bn' ? 'সিকিউরিটি নীতি' : 'Security Policy',
+    recovery: {
+      group: language === 'bn' ? 'তদারকি ও সহায়তা' : 'Moderation & Support',
+      label: t('adminTabRecovery'),
     },
     feature_controls: {
-      group: language === 'bn' ? 'প্ল্যাটফর্ম' : 'Platform',
+      group: language === 'bn' ? 'সিস্টেম ও নীতি' : 'Controls & Policy',
       label: language === 'bn' ? 'ফিচার কন্ট্রোল' : 'Feature Controls',
     },
+    security_policy: {
+      group: language === 'bn' ? 'সিস্টেম ও নীতি' : 'Controls & Policy',
+      label: language === 'bn' ? 'সিকিউরিটি নীতি' : 'Security Policy',
+    },
     design_about: {
-      group: language === 'bn' ? 'প্ল্যাটফর্ম' : 'Platform',
+      group: language === 'bn' ? 'সিস্টেম ও নীতি' : 'Controls & Policy',
       label: language === 'bn' ? 'থিম ও About' : 'Themes & About',
     },
     announcements: {
-      group: language === 'bn' ? 'প্ল্যাটফর্ম' : 'Platform',
+      group: language === 'bn' ? 'সিস্টেম ও নীতি' : 'Controls & Policy',
       label: t('adminTabAnnouncements'),
     },
     backup: {
-      group: language === 'bn' ? 'প্ল্যাটফর্ম' : 'Platform',
+      group: language === 'bn' ? 'রক্ষণাবেক্ষণ ও লগ' : 'Operations & Logs',
       label: language === 'bn' ? 'ড্রাইভ ব্যাকআপ' : 'Drive Backup',
     },
     updates: {
-      group: language === 'bn' ? 'প্ল্যাটফর্ম' : 'Platform',
+      group: language === 'bn' ? 'রক্ষণাবেক্ষণ ও লগ' : 'Operations & Logs',
       label: language === 'bn' ? 'APK রিলিজ' : 'APK Releases',
     },
     logs: {
-      group: language === 'bn' ? 'প্ল্যাটফর্ম' : 'Platform',
+      group: language === 'bn' ? 'রক্ষণাবেক্ষণ ও লগ' : 'Operations & Logs',
       label: t('adminTabLogs'),
     },
   };
@@ -1392,8 +1392,8 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
   const activeCrumb = breadcrumbMeta[activeTab];
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 animate-in fade-in select-none">
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-6xl h-[92vh] flex flex-col shadow-2xl overflow-hidden relative">
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-0 sm:p-3 lg:p-4 animate-in fade-in">
+      <div className="bg-slate-900 sm:border sm:border-slate-800/90 rounded-none sm:rounded-2xl w-full max-w-[1440px] h-full sm:h-[94vh] flex flex-col shadow-2xl overflow-hidden relative">
         {/* Standard Contextual Top Header */}
         <div className="h-14 px-3.5 sm:px-5 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -1445,9 +1445,20 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
         </div>
 
         {actionSuccessMsg && (
-          <div className="bg-emerald-600 text-white text-xs py-2 px-4 flex items-center justify-center gap-2 font-medium z-30 shrink-0">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>{actionSuccessMsg}</span>
+          <div className="bg-emerald-700 text-white text-xs py-2 px-4 flex items-center justify-between gap-2 font-medium z-30 shrink-0">
+            <div className="w-5 shrink-0" />
+            <div className="flex items-center justify-center gap-2 text-center">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>{actionSuccessMsg}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActionSuccessMsg(null)}
+              className="p-0.5 rounded hover:bg-emerald-600 text-white cursor-pointer shrink-0"
+              title={t('close')}
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         )}
 
@@ -1502,6 +1513,7 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
                 totalChatsCount={totalChatsCount}
                 totalMailsCount={totalMailsCount}
                 pendingRecoveryCount={pendingRecoveryCount}
+                pendingSupportCount={pendingSupportCount}
                 pendingReportsCount={pendingReportsCount}
                 bannedUsersCount={bannedUsersCount}
                 onSelectTab={(tab) => setActiveTab(tab)}
@@ -1805,6 +1817,7 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
           {activeTab === 'announcements' && (
             <AdminAnnouncementsTab
               t={t}
+              language={language}
               announcements={announcements}
               newAnnTitle={newAnnTitle}
               setNewAnnTitle={setNewAnnTitle}
@@ -1891,7 +1904,7 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
             />
           )}
 
-          {activeTab === 'logs' && <AdminLogsTab t={t} logs={logs} />}
+          {activeTab === 'logs' && <AdminLogsTab t={t} language={language} logs={logs} />}
           </div>
         </div>
       </div>

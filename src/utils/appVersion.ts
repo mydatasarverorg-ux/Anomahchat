@@ -26,23 +26,33 @@ export function isUpdateAvailable(
     remoteName = typeof remote.versionName === 'string' ? remote.versionName : undefined;
   }
 
-  // Compare semver versionName first when provided (handles multi-digit minor/patch cleanly)
+  // Compare versionName only when both remote and local share compatible formats
   if (remoteName && typeof remoteName === 'string') {
-    const parse = (v: string) =>
-      v
-        .replace(/[^0-9.]/g, '')
-        .split('.')
-        .map((n) => parseInt(n, 10) || 0);
+    const rTrim = remoteName.trim();
+    const cTrim = APP_VERSION.versionName.trim();
+    const semverRe = /^v?(\d+)\.(\d+)(?:\.(\d+))?/i;
+    const prefixCodeRe = /^([a-zA-Z]+)[-_ ]?(\d+)$/;
 
-    const rParts = parse(remoteName);
-    const cParts = parse(APP_VERSION.versionName);
+    const rSemver = rTrim.match(semverRe);
+    const cSemver = cTrim.match(semverRe);
 
-    const len = Math.max(rParts.length, cParts.length, 3);
-    for (let i = 0; i < len; i++) {
-      const r = rParts[i] || 0;
-      const c = cParts[i] || 0;
-      if (r > c) return true;
-      if (r < c) return false;
+    if (rSemver && cSemver) {
+      const rParts = [parseInt(rSemver[1], 10) || 0, parseInt(rSemver[2], 10) || 0, parseInt(rSemver[3] || '0', 10) || 0];
+      const cParts = [parseInt(cSemver[1], 10) || 0, parseInt(cSemver[2], 10) || 0, parseInt(cSemver[3] || '0', 10) || 0];
+      for (let i = 0; i < 3; i++) {
+        if (rParts[i] > cParts[i]) return true;
+        if (rParts[i] < cParts[i]) return false;
+      }
+    } else {
+      const rPref = rTrim.match(prefixCodeRe);
+      const cPref = cTrim.match(prefixCodeRe);
+      if (rPref && cPref && rPref[1].toUpperCase() === cPref[1].toUpperCase()) {
+        const rNum = parseInt(rPref[2], 10) || 0;
+        const cNum = parseInt(cPref[2], 10) || 0;
+        if (rNum > cNum) return true;
+        if (rNum < cNum) return false;
+      }
+      // Mixed formats (e.g., MA018 vs 1.0.19): fall through to numeric versionCode comparison
     }
   }
 
