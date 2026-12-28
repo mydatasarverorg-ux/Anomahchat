@@ -737,6 +737,7 @@ service cloud.firestore {
         ])
         && banner.keys().hasOnly([
           'enabled', 'campaignId', 'mediaType', 'mediaUrl',
+          'mediaLayoutMode', 'bannerHeightPx',
           'titleEn', 'titleBn', 'messageEn', 'messageBn',
           'accentColor', 'ctaLabelEn', 'ctaLabelBn', 'ctaUrl',
           'placement', 'dismissMode', 'showConfetti', 'startAt', 'endAt'
@@ -744,6 +745,8 @@ service cloud.firestore {
         && banner.enabled is bool
         && banner.campaignId is string && banner.campaignId.size() >= 1 && banner.campaignId.size() <= 64
         && banner.mediaType in ['none', 'image', 'video']
+        && (!('mediaLayoutMode' in banner) || banner.mediaLayoutMode in ['compact', 'full_banner'])
+        && (!('bannerHeightPx' in banner) || (banner.bannerHeightPx is number && banner.bannerHeightPx >= 36 && banner.bannerHeightPx <= 260))
         && (
           (banner.mediaType == 'video' && isSafeHttpsOrEmpty(banner.mediaUrl, 2000)) ||
           (banner.mediaType != 'video' && isSafeMediaUrl(banner.mediaUrl))

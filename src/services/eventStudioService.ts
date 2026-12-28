@@ -6,6 +6,7 @@ import type {
   DecoratableNavButtonId,
   EventBannerConfig,
   EventBannerDismissMode,
+  EventBannerLayoutMode,
   EventBannerMediaType,
   EventBannerPlacement,
   EventUiStudioConfig,
@@ -34,6 +35,8 @@ export const DEFAULT_EVENT_BANNER_CONFIG: EventBannerConfig = {
   campaignId: 'default-campaign',
   mediaType: 'none',
   mediaUrl: '',
+  mediaLayoutMode: 'compact',
+  bannerHeightPx: 56,
   titleEn: '',
   titleBn: '',
   messageEn: '',
@@ -104,6 +107,66 @@ export function sanitizeHttpsUrl(val: unknown, maxLen = 500): string {
   return '';
 }
 
+export function extractGoogleDriveFileId(rawUrl: string): string | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    const host = parsed.hostname.toLowerCase();
+    const isDriveHost =
+      host === 'drive.google.com' ||
+      host === 'docs.google.com' ||
+      host === 'drive.usercontent.google.com';
+    if (!isDriveHost) return null;
+
+    const filePathMatch = parsed.pathname.match(/\/file\/d\/([a-zA-Z0-9_-]{10,80})/);
+    if (filePathMatch?.[1]) return filePathMatch[1];
+
+    const idParam = parsed.searchParams.get('id');
+    if (idParam && /^[a-zA-Z0-9_-]{10,80}$/.test(idParam)) return idParam;
+  } catch {
+    // ignore invalid URL
+  }
+  return null;
+}
+
+export function normalizeBannerVideoInput(rawUrl: string): {
+  directUrl: string;
+  previewUrl: string;
+  isGoogleDrive: boolean;
+  fileId: string | null;
+} {
+  const trimmed = (rawUrl || '').trim();
+  const driveId = extractGoogleDriveFileId(trimmed);
+  if (driveId) {
+    return {
+      directUrl: `https://drive.google.com/uc?export=download&id=${driveId}`,
+      previewUrl: `https://drive.google.com/file/d/${driveId}/preview`,
+      isGoogleDrive: true,
+      fileId: driveId,
+    };
+  }
+  const safeDirect = sanitizeHttpsUrl(trimmed, 2000);
+  return {
+    directUrl: safeDirect,
+    previewUrl: '',
+    isGoogleDrive: false,
+    fileId: null,
+  };
+}
+
+export function sanitizeBannerHeightPx(val: unknown, fallback = 56): number {
+  const num = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(260, Math.max(36, Math.round(num)));
+}
+
+function sanitizeMediaLayoutMode(val: unknown): EventBannerLayoutMode {
+  return val === 'full_banner' ? 'full_banner' : 'compact';
+}
+
 export function sanitizeBannerMediaUrl(
   val: unknown,
   mediaType: EventBannerMediaType
@@ -112,7 +175,8 @@ export function sanitizeBannerMediaUrl(
   const trimmed = val.trim();
   if (!trimmed) return '';
   if (mediaType === 'video') {
-    return sanitizeHttpsUrl(trimmed, 2000);
+    const normalized = normalizeBannerVideoInput(trimmed);
+    return normalized.directUrl;
   }
   if (mediaType === 'image') {
     if (isSafeImageMediaUrl(trimmed)) {
@@ -216,6 +280,8 @@ export function normalizeEventUiStudioConfig(
     campaignId: campaignIdRaw || 'default-campaign',
     mediaType,
     mediaUrl: sanitizeBannerMediaUrl(rawBanner.mediaUrl, mediaType),
+    mediaLayoutMode: sanitizeMediaLayoutMode(rawBanner.mediaLayoutMode),
+    bannerHeightPx: sanitizeBannerHeightPx(rawBanner.bannerHeightPx, 56),
     titleEn: typeof rawBanner.titleEn === 'string' ? rawBanner.titleEn.trim().slice(0, 120) : '',
     titleBn: typeof rawBanner.titleBn === 'string' ? rawBanner.titleBn.trim().slice(0, 120) : '',
     messageEn: typeof rawBanner.messageEn === 'string' ? rawBanner.messageEn.trim().slice(0, 400) : '',

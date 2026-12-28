@@ -34,8 +34,10 @@ import {
   DEFAULT_NAV_BUTTON_ORDER,
   compressBannerImageFile,
   getReadableTextColorForHex,
+  normalizeBannerVideoInput,
   normalizeNavButtonOrder,
   resetEventUiStudioConfig,
+  sanitizeBannerHeightPx,
   sanitizeHexColor,
   saveEventUiStudioConfig,
 } from '../../services/eventStudioService';
@@ -698,20 +700,142 @@ export function AdminEventStudioTab({ language }: AdminEventStudioTabProps) {
                 </div>
               )}
 
-              {draft.banner.mediaType === 'video' && (
-                <div className="space-y-2">
-                  <input
-                    type="url"
-                    value={draft.banner.mediaUrl}
-                    onChange={(e) => updateBanner('mediaUrl', e.target.value)}
-                    placeholder="https://cdn.example.com/eid-banner.mp4"
-                    className="w-full px-3 py-2 rounded-xl bg-slate-950/60 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
-                  />
-                  <p className="text-[11px] text-slate-400 leading-relaxed">
-                    {bn
-                      ? 'MP4 বা WebM এর সরাসরি https:// লিংক দিন। এটি সব ডিভাইসে স্বয়ংক্রিয়ভাবে মিউট হয়ে লুপে চলবে।'
-                      : 'Paste a direct https:// MP4 or WebM URL. Plays automatically muted and looped on all devices.'}
-                  </p>
+              {draft.banner.mediaType === 'video' && (() => {
+                const videoInfo = normalizeBannerVideoInput(draft.banner.mediaUrl);
+                return (
+                  <div className="space-y-2.5">
+                    <input
+                      type="url"
+                      value={draft.banner.mediaUrl}
+                      onChange={(e) => updateBanner('mediaUrl', e.target.value)}
+                      placeholder="https://drive.google.com/file/d/.../view  or  https://.../banner.mp4"
+                      className="w-full px-3 py-2 rounded-xl bg-slate-950/60 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                    />
+                    {videoInfo.isGoogleDrive && videoInfo.fileId && (
+                      <div className="flex items-start gap-2 p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-[11px] text-emerald-300 leading-relaxed">
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        <div>
+                          <div className="font-semibold">
+                            {bn
+                              ? 'Google Drive ভিডিও লিংক শনাক্ত হয়েছে (অটো-কনভার্ট হবে)'
+                              : 'Google Drive video link detected (auto-converted)'}
+                          </div>
+                          <div className="text-emerald-200/80 mt-0.5">
+                            {bn
+                              ? 'ফাইলের শেয়ার পারমিশন অবশ্যই "Anyone with the link → Viewer" করে রাখুন। সরাসরি প্লে না হলে অটো-প্রিভিউ ফ্রেম চালু হবে।'
+                              : 'Ensure the file sharing permission is set to "Anyone with the link → Viewer". Falls back automatically to preview embed if needed.'}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                    <p className="text-[11px] text-slate-400 leading-relaxed">
+                      {bn
+                        ? 'Google Drive শেয়ার লিংক অথবা সরাসরি MP4 / WebM https:// লিংক দিন। ছোট লুপ ব্যানারের জন্য স্বল্প সাইজের ভিডিও (১–৫ MB) সবচেয়ে ভালো চলে।'
+                        : 'Paste a Google Drive share link or direct https:// MP4/WebM URL. Small looping clips (1–5 MB) load fastest on mobile.'}
+                    </p>
+                  </div>
+                );
+              })()}
+
+              {/* Banner Height / Size & Full-Width Layout Controls */}
+              {draft.banner.mediaType !== 'none' && (
+                <div className="pt-3 border-t border-slate-800 space-y-3">
+                  {draft.banner.placement === 'top_strip' && (
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-semibold text-slate-300 block">
+                        {bn ? 'ব্যানারের ভিডিও/ছবি দেখানোর ধরন' : 'Top Strip Media Layout'}
+                      </label>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {(
+                          [
+                            {
+                              id: 'compact',
+                              title: bn ? 'পাশে ছোট (Compact)' : 'Compact Thumbnail',
+                              desc: bn
+                                ? 'বাম পাশে ছোট ভিডিও, পাশে লেখা ও বাটন'
+                                : 'Small clip beside title & button',
+                            },
+                            {
+                              id: 'full_banner',
+                              title: bn ? 'পুরো ব্যানার জুড়ে (Full-Width)' : 'Full-Width Banner',
+                              desc: bn
+                                ? 'পুরো চিকন বার জুড়ে ভিডিও চলবে'
+                                : 'Video/image fills entire top strip',
+                            },
+                          ] as const
+                        ).map((mode) => {
+                          const active =
+                            (draft.banner.mediaLayoutMode || 'compact') === mode.id;
+                          return (
+                            <button
+                              key={mode.id}
+                              type="button"
+                              onClick={() => updateBanner('mediaLayoutMode', mode.id)}
+                              className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                                active
+                                  ? 'bg-emerald-500/10 border-emerald-500/50 text-white'
+                                  : 'bg-slate-950/40 border-slate-800 text-slate-300 hover:border-slate-700'
+                              }`}
+                            >
+                              <div className="text-[11.5px] font-semibold">{mode.title}</div>
+                              <div className="text-[10.5px] text-slate-400 mt-0.5">{mode.desc}</div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-[11px] font-semibold text-slate-300">
+                        {bn ? 'ব্যানারের উচ্চতা / সাইজ' : 'Banner Height / Size'}
+                      </label>
+                      <span className="text-[11px] font-mono font-semibold text-emerald-400">
+                        {sanitizeBannerHeightPx(draft.banner.bannerHeightPx, 56)}px
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          { px: 48, label: bn ? 'চিকন (48px)' : 'Slim (48px)' },
+                          { px: 76, label: bn ? 'মাঝারি (76px)' : 'Medium (76px)' },
+                          { px: 120, label: bn ? 'বড় (120px)' : 'Large (120px)' },
+                          { px: 180, label: bn ? 'খুব বড় (180px)' : 'Tall (180px)' },
+                        ] as const
+                      ).map((preset) => {
+                        const currentPx = sanitizeBannerHeightPx(draft.banner.bannerHeightPx, 56);
+                        const active = currentPx === preset.px;
+                        return (
+                          <button
+                            key={preset.px}
+                            type="button"
+                            onClick={() => updateBanner('bannerHeightPx', preset.px)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition cursor-pointer ${
+                              active
+                                ? 'bg-emerald-600 text-white border-emerald-500'
+                                : 'bg-slate-950/60 text-slate-300 border-slate-700 hover:border-slate-500'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <input
+                      type="range"
+                      min={36}
+                      max={240}
+                      step={4}
+                      value={sanitizeBannerHeightPx(draft.banner.bannerHeightPx, 56)}
+                      onChange={(e) =>
+                        updateBanner('bannerHeightPx', sanitizeBannerHeightPx(Number(e.target.value), 56))
+                      }
+                      className="w-full accent-emerald-500 cursor-pointer"
+                    />
+                  </div>
                 </div>
               )}
             </div>

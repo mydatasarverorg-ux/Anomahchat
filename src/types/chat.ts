@@ -721,11 +721,15 @@ export interface NavButtonDecoration {
   tooltipBn?: string;
 }
 
+export type EventBannerLayoutMode = 'compact' | 'full_banner';
+
 export interface EventBannerConfig {
   enabled: boolean;
   campaignId: string;
   mediaType: EventBannerMediaType;
   mediaUrl: string;
+  mediaLayoutMode?: EventBannerLayoutMode;
+  bannerHeightPx?: number;
   titleEn: string;
   titleBn: string;
   messageEn: string;
