@@ -115,6 +115,7 @@ export interface UserProfile {
   status?: 'active' | 'scheduled_for_deletion' | 'deleted';
   deleteRequestedAt?: string;
   deleteScheduledAt?: string;
+  deleteScheduledAtMs?: number | null;
   // Theme Preference
   themePreference?: ThemeMode;
   customThemeId?: string | null;
@@ -704,3 +705,48 @@ export interface CallSession {
   durationSeconds: number;
   signalData?: CallSignalData;
 }
+
+export type EventBannerMediaType = 'none' | 'image' | 'video';
+export type EventBannerPlacement = 'top_strip' | 'sidebar_top' | 'popup_modal';
+export type EventBannerDismissMode = 'session' | 'daily' | 'once' | 'always';
+export type NavButtonId = 'chats' | 'mail' | 'friends' | 'scan' | 'share' | 'admin';
+export type DecoratableNavButtonId = NavButtonId | 'settings';
+
+export interface NavButtonDecoration {
+  emoji?: string;
+  badgeText?: string;
+  badgeBgColor?: string;
+  pulse?: boolean;
+  tooltipEn?: string;
+  tooltipBn?: string;
+}
+
+export interface EventBannerConfig {
+  enabled: boolean;
+  campaignId: string;
+  mediaType: EventBannerMediaType;
+  mediaUrl: string;
+  titleEn: string;
+  titleBn: string;
+  messageEn: string;
+  messageBn: string;
+  accentColor: string;
+  ctaLabelEn: string;
+  ctaLabelBn: string;
+  ctaUrl: string;
+  placement: EventBannerPlacement;
+  dismissMode: EventBannerDismissMode;
+  showConfetti: boolean;
+  startAt: string;
+  endAt: string;
+}
+
+export interface EventUiStudioConfig {
+  banner: EventBannerConfig;
+  navButtonOrder: NavButtonId[];
+  navDecorations: Partial<Record<DecoratableNavButtonId, NavButtonDecoration>>;
+  tieDecorationsToBannerSchedule: boolean;
+  updatedAt: string;
+  updatedBy: string;
+}
+

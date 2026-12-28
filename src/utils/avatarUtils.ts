@@ -138,6 +138,31 @@ export const MAX_AVATAR_URL_LENGTH = 24000;
 /**
  * Validates and safely bounds a photoURL without truncating a valid data:image URI mid-payload.
  */
+function isSafeAvatarDataUrl(url: string): boolean {
+  if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(url)) {
+    return true;
+  }
+  if (/^data:image\/svg\+xml;utf8,/i.test(url)) {
+    try {
+      const decoded = decodeURIComponent(url.slice(url.indexOf(',') + 1)).toLowerCase();
+      if (
+        decoded.includes('<script') ||
+        decoded.includes('<foreignobject') ||
+        decoded.includes('<iframe') ||
+        decoded.includes('javascript:') ||
+        /\bon[a-z]+\s*=/.test(decoded) ||
+        /\bhref\s*=/.test(decoded)
+      ) {
+        return false;
+      }
+      return decoded.startsWith('<svg ') && decoded.endsWith('</svg>');
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 export function sanitizeAvatarUrl(
   rawUrl?: string | null,
   fallbackName?: string | null,
@@ -149,12 +174,10 @@ export function sanitizeAvatarUrl(
       ? generateInitialAvatarDataUrl(fallbackName, { seed: fallbackSeed })
       : '';
   }
-  if (trimmed.length <= MAX_AVATAR_URL_LENGTH) {
-    if (trimmed.startsWith('https://') || trimmed.startsWith('http://') || trimmed.startsWith('data:image/')) {
-      return trimmed;
-    }
+  if (trimmed.length <= MAX_AVATAR_URL_LENGTH && isSafeAvatarDataUrl(trimmed)) {
+    return trimmed;
   }
-  if (trimmed.startsWith('https://') || trimmed.startsWith('http://')) {
+  if (trimmed.startsWith('https://')) {
     return trimmed.slice(0, 1000);
   }
   return fallbackName || fallbackSeed

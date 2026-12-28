@@ -23,6 +23,7 @@ import android.os.Environment;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Base64;
+import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
@@ -38,7 +39,10 @@ import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebChromeClient;
@@ -69,6 +73,7 @@ public class MainActivity extends BridgeActivity {
     private static final String ALLOWED_RELEASE_PREFIX = "https://github.com/mydatasarverorg-ux/Anomahchat/releases/";
     private BroadcastReceiver downloadCompleteReceiver = null;
     private long activeDownloadId = -1;
+    private String activeExpectedSha256 = "";
     private PermissionRequest pendingWebPermissionRequest = null;
 
     private boolean isAllowedReleaseUrl(String url) {
@@ -217,7 +222,7 @@ public class MainActivity extends BridgeActivity {
             cleanOldUpdateFiles();
 
             Window window = getWindow();
-            WindowCompat.setDecorFitsSystemWindows(window, true);
+            WindowCompat.setDecorFitsSystemWindows(window, false);
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                 window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
@@ -232,6 +237,21 @@ public class MainActivity extends BridgeActivity {
                 insetsController.setAppearanceLightNavigationBars(false);
             }
 
+            // Apply real system-bar, cutout, and keyboard insets natively for Android 15+ (targetSdk 35) edge-to-edge
+            final View contentRoot = findViewById(android.R.id.content);
+            if (contentRoot != null) {
+                contentRoot.setBackgroundColor(Color.parseColor("#0b1120"));
+                ViewCompat.setOnApplyWindowInsetsListener(contentRoot, (v, windowInsets) -> {
+                    Insets bars = windowInsets.getInsets(
+                            WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+                    );
+                    Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+                    v.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, ime.bottom));
+                    return WindowInsetsCompat.CONSUMED;
+                });
+                ViewCompat.requestApplyInsets(contentRoot);
+            }
+
             createNotificationChannels();
             requestMissingRuntimePermissions();
 
@@ -240,7 +260,7 @@ public class MainActivity extends BridgeActivity {
 
             WebView webView = getBridge().getWebView();
             if (webView != null) {
-                webView.setFitsSystemWindows(true);
+                webView.setFitsSystemWindows(false);
                 cookieManager.setAcceptThirdPartyCookies(webView, true);
                 WebSettings settings = webView.getSettings();
                 settings.setJavaScriptEnabled(true);
@@ -547,8 +567,9 @@ public class MainActivity extends BridgeActivity {
                 WebView webView = getBridge().getWebView();
                 if (webView != null) {
                     webView.postDelayed(() -> {
-                        String script = "window.__pendingNotificationChatId='" + safeChatId + "';"
-                                + "window.dispatchEvent(new CustomEvent('anomah_open_chat_from_notification',{detail:{chatId:'" + safeChatId + "'}}));";
+                        String quotedChatId = org.json.JSONObject.quote(safeChatId);
+                        String script = "window.__pendingNotificationChatId=" + quotedChatId + ";"
+                                + "window.dispatchEvent(new CustomEvent('anomah_open_chat_from_notification',{detail:{chatId:" + quotedChatId + "}}));";
                         webView.evaluateJavascript(script, null);
                     }, 400);
                 }
@@ -748,8 +769,10 @@ public class MainActivity extends BridgeActivity {
                 try {
                     WebView webView = getBridge().getWebView();
                     if (webView != null) {
-                        String safeCode = reasonCode != null ? reasonCode.replace("'", "") : "unknown";
-                        webView.evaluateJavascript("if (window.onNativeApkDownloadError) { window.onNativeApkDownloadError('" + safeCode + "'); }", null);
+                        String safeCode = org.json.JSONObject.quote(
+                                reasonCode != null ? reasonCode.replaceAll("[^a-zA-Z0-9_-]", "") : "unknown"
+                        );
+                        webView.evaluateJavascript("if (window.onNativeApkDownloadError) { window.onNativeApkDownloadError(" + safeCode + "); }", null);
                     }
                 } catch (Exception e) {
                     e.printStackTrace();
@@ -792,20 +815,35 @@ public class MainActivity extends BridgeActivity {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
+                    Uri downloadedUri = null;
+                    android.app.DownloadManager manager = null;
                     try {
-                        android.app.DownloadManager manager = (android.app.DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+                        manager = (android.app.DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
                         if (manager != null && activeDownloadId != -1) {
-                            Uri downloadedUri = manager.getUriForDownloadedFile(activeDownloadId);
-                            if (downloadedUri != null) {
-                                promptInstallFromUri(downloadedUri);
-                                return;
-                            }
+                            downloadedUri = manager.getUriForDownloadedFile(activeDownloadId);
                         }
                     } catch (Exception e) {
                         e.printStackTrace();
                     }
                     File pubFile = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "AnomahChat-Update.apk");
-                    promptInstallApk(pubFile);
+                    if (!verifyDownloadedApkSha256(downloadedUri, pubFile, activeExpectedSha256)) {
+                        try {
+                            if (manager != null && activeDownloadId != -1) {
+                                manager.remove(activeDownloadId);
+                            }
+                        } catch (Exception ignored) {
+                        }
+                        cleanOldUpdateFiles();
+                        activeExpectedSha256 = "";
+                        notifyWebViewDownloadError("sha256_mismatch");
+                        Toast.makeText(MainActivity.this, "নিরাপত্তা সতর্কতা: APK SHA-256 যাচাই ব্যর্থ হয়েছে। ইনস্টল বাতিল করা হলো।", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    if (downloadedUri != null) {
+                        promptInstallFromUri(downloadedUri);
+                    } else {
+                        promptInstallApk(pubFile);
+                    }
                 }
             });
         }
@@ -846,14 +884,19 @@ public class MainActivity extends BridgeActivity {
                                 }
                             }
 
+                            activeExpectedSha256 = expectedSha256 != null ? expectedSha256.trim().toLowerCase() : "";
                             activeDownloadId = manager.enqueue(request);
 
                             downloadCompleteReceiver = new BroadcastReceiver() {
                                 @Override
                                 public void onReceive(Context context, Intent intent) {
+                                    if (intent == null || !android.app.DownloadManager.ACTION_DOWNLOAD_COMPLETE.equals(intent.getAction())) {
+                                        return;
+                                    }
                                     long id = intent.getLongExtra(android.app.DownloadManager.EXTRA_DOWNLOAD_ID, -1);
                                     if (id == activeDownloadId && id != -1) {
                                         boolean downloadSucceeded = false;
+                                        boolean sourceAllowed = false;
                                         android.database.Cursor cursor = null;
                                         try {
                                             android.app.DownloadManager.Query q = new android.app.DownloadManager.Query().setFilterById(activeDownloadId);
@@ -863,6 +906,10 @@ public class MainActivity extends BridgeActivity {
                                                 if (statusIdx >= 0 && cursor.getInt(statusIdx) == android.app.DownloadManager.STATUS_SUCCESSFUL) {
                                                     downloadSucceeded = true;
                                                 }
+                                                int uriIdx = cursor.getColumnIndex(android.app.DownloadManager.COLUMN_URI);
+                                                if (uriIdx >= 0) {
+                                                    sourceAllowed = isAllowedReleaseUrl(cursor.getString(uriIdx));
+                                                }
                                             }
                                         } catch (Exception ignored) {
                                         } finally {
@@ -871,9 +918,14 @@ public class MainActivity extends BridgeActivity {
                                             }
                                         }
 
-                                        if (!downloadSucceeded) {
+                                        if (!downloadSucceeded || !sourceAllowed) {
+                                            try {
+                                                manager.remove(activeDownloadId);
+                                            } catch (Exception ignored) {
+                                            }
                                             cleanOldUpdateFiles();
-                                            notifyWebViewDownloadError("download_failed");
+                                            activeExpectedSha256 = "";
+                                            notifyWebViewDownloadError(sourceAllowed ? "download_failed" : "untrusted_source");
                                             Toast.makeText(MainActivity.this, "আপডেট ডাউনলোড সম্পন্ন হয়নি। অনুগ্রহ করে আবার চেষ্টা করুন।", Toast.LENGTH_LONG).show();
                                             return;
                                         }
@@ -881,12 +933,13 @@ public class MainActivity extends BridgeActivity {
                                         Uri downloadedUri = manager.getUriForDownloadedFile(activeDownloadId);
                                         File pubFile = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "AnomahChat-Update.apk");
 
-                                        if (!verifyDownloadedApkSha256(downloadedUri, pubFile, expectedSha256)) {
+                                        if (!verifyDownloadedApkSha256(downloadedUri, pubFile, activeExpectedSha256)) {
                                             try {
                                                 manager.remove(activeDownloadId);
                                             } catch (Exception ignored) {
                                             }
                                             cleanOldUpdateFiles();
+                                            activeExpectedSha256 = "";
                                             notifyWebViewDownloadError("sha256_mismatch");
                                             Toast.makeText(MainActivity.this, "নিরাপত্তা সতর্কতা: APK SHA-256 যাচাই ব্যর্থ হয়েছে। ইনস্টল বাতিল করা হলো।", Toast.LENGTH_LONG).show();
                                             return;
@@ -1100,20 +1153,36 @@ public class MainActivity extends BridgeActivity {
         clean = clean.replaceAll("[\\\\/:*?\"<>|\\x00-\\x1f]+", "-")
                 .replaceAll("\\.{2,}", ".")
                 .replaceAll("^\\.+", "");
-        if (clean.length() > 110) {
-            clean = clean.substring(0, 110);
+        String expectedExt = ".jpg";
+        String lowerMime = mimeType != null ? mimeType.trim().toLowerCase() : "";
+        if ("application/json".equals(lowerMime)) expectedExt = ".json";
+        else if ("text/plain".equals(lowerMime)) expectedExt = ".txt";
+        else if ("image/png".equals(lowerMime)) expectedExt = ".png";
+        else if ("image/webp".equals(lowerMime)) expectedExt = ".webp";
+        else if ("image/gif".equals(lowerMime)) expectedExt = ".gif";
+
+        // Strip any untrusted or mismatched trailing extension so MIME type governs the saved file extension
+        String lower = clean.toLowerCase();
+        if (lower.matches(".*\\.[a-z0-9]{1,8}$")) {
+            boolean matchesExpected = lower.endsWith(expectedExt)
+                    || (".jpg".equals(expectedExt) && lower.endsWith(".jpeg"));
+            if (!matchesExpected) {
+                int lastDot = clean.lastIndexOf('.');
+                clean = lastDot > 0 ? clean.substring(0, lastDot) : clean;
+            }
         }
+        if (clean.length() > 100) {
+            clean = clean.substring(0, 100);
+        }
+        clean = clean.replaceAll("[.\\s]+$", "");
         if (clean.isEmpty()) {
             clean = "anomah-" + System.currentTimeMillis();
         }
-        String lower = clean.toLowerCase();
-        if (!lower.matches(".*\\.[a-z0-9]{2,5}$")) {
-            if ("application/json".equals(mimeType)) clean += ".json";
-            else if ("text/plain".equals(mimeType)) clean += ".txt";
-            else if ("image/png".equals(mimeType)) clean += ".png";
-            else if ("image/webp".equals(mimeType)) clean += ".webp";
-            else if ("image/gif".equals(mimeType)) clean += ".gif";
-            else clean += ".jpg";
+        lower = clean.toLowerCase();
+        boolean hasValidExt = lower.endsWith(expectedExt)
+                || (".jpg".equals(expectedExt) && lower.endsWith(".jpeg"));
+        if (!hasValidExt) {
+            clean += expectedExt;
         }
         return clean;
     }

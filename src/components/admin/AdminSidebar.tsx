@@ -13,6 +13,7 @@ import {
   Shield,
   ShieldCheck,
   Sliders,
+  Sparkles,
   Users,
   X,
 } from 'lucide-react';
@@ -30,6 +31,7 @@ export type AdminTabId =
   | 'support'
   | 'reports'
   | 'feature_controls'
+  | 'event_studio'
   | 'design_about'
   | 'announcements'
   | 'logs'
@@ -138,6 +140,11 @@ export function AdminSidebar({
           id: 'security_policy',
           label: bn ? 'সিকিউরিটি নীতি' : 'Security Policy',
           icon: ShieldCheck,
+        },
+        {
+          id: 'event_studio',
+          label: bn ? 'ইভেন্ট ও UI স্টুডিও' : 'Event & UI Studio',
+          icon: Sparkles,
         },
         {
           id: 'design_about',

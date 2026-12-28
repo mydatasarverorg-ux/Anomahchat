@@ -116,6 +116,7 @@ import { AdminLogsTab } from './admin/AdminLogsTab';
 import { AdminBackupTab } from './admin/AdminBackupTab';
 import { AdminSupportTab } from './admin/AdminSupportTab';
 import { AdminFeatureControlsTab } from './admin/AdminFeatureControlsTab';
+import { AdminEventStudioTab } from './admin/AdminEventStudioTab';
 import { AdminDesignAboutTab } from './admin/AdminDesignAboutTab';
 import { AdminModals } from './admin/AdminModals';
 
@@ -1367,6 +1368,10 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
       group: language === 'bn' ? 'সিস্টেম ও নীতি' : 'Controls & Policy',
       label: language === 'bn' ? 'সিকিউরিটি নীতি' : 'Security Policy',
     },
+    event_studio: {
+      group: language === 'bn' ? 'সিস্টেম ও নীতি' : 'Controls & Policy',
+      label: language === 'bn' ? 'ইভেন্ট ও UI স্টুডিও' : 'Event & UI Studio',
+    },
     design_about: {
       group: language === 'bn' ? 'সিস্টেম ও নীতি' : 'Controls & Policy',
       label: language === 'bn' ? 'থিম ও About' : 'Themes & About',
@@ -1393,7 +1398,7 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-0 sm:p-3 lg:p-4 animate-in fade-in">
-      <div className="bg-slate-900 sm:border sm:border-slate-800/90 rounded-none sm:rounded-2xl w-full max-w-[1440px] h-full h-[100dvh] sm:h-[94vh] flex flex-col shadow-2xl overflow-hidden relative">
+      <div className="bg-slate-900 sm:border sm:border-slate-800/90 rounded-none sm:rounded-2xl w-full max-w-[1440px] h-full sm:h-[94vh] flex flex-col shadow-2xl overflow-hidden relative">
         {/* Standard Contextual Top Header */}
         <div className="bg-slate-950 border-b border-slate-800 shrink-0 safe-area-inset-top sm:pt-0">
           <div className="h-14 px-3.5 sm:px-5 flex items-center justify-between gap-3">
@@ -1895,6 +1900,10 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
               language={language}
               currentConfig={rawFeatures}
             />
+          )}
+
+          {activeTab === 'event_studio' && (
+            <AdminEventStudioTab language={language} />
           )}
 
           {activeTab === 'design_about' && (

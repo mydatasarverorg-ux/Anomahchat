@@ -544,9 +544,22 @@ export async function uploadBackupToGoogleDrive(
     if (!uploadUrl) {
       throw new Error('Google Drive did not return a resumable upload location.');
     }
+    let parsedUploadUrl: URL;
+    try {
+      parsedUploadUrl = new URL(uploadUrl);
+    } catch {
+      throw new Error('Google Drive returned an invalid resumable upload URL.');
+    }
+    if (
+      parsedUploadUrl.protocol !== 'https:' ||
+      (parsedUploadUrl.hostname !== 'www.googleapis.com' &&
+        !parsedUploadUrl.hostname.endsWith('.googleapis.com'))
+    ) {
+      throw new Error('Untrusted Google Drive upload destination blocked.');
+    }
 
     onProgress?.('Transferring backup data to Google Drive...');
-    const putRes = await fetch(uploadUrl, {
+    const putRes = await fetch(parsedUploadUrl.toString(), {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',

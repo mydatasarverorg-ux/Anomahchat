@@ -11,10 +11,15 @@ import {
   subscribeToMailTemplates,
   subscribeToPlatformFeatureConfig,
 } from '../services/platformConfigService';
+import {
+  DEFAULT_EVENT_UI_STUDIO_CONFIG,
+  subscribeToEventUiStudioConfig,
+} from '../services/eventStudioService';
 import type {
   AboutConfig,
   CustomChatTheme,
   CustomMailTemplate,
+  EventUiStudioConfig,
   PlatformFeatureConfig,
 } from '../types/chat';
 
@@ -27,6 +32,7 @@ interface PlatformContextValue {
   mailTemplates: CustomMailTemplate[];
   activeInboxMailThemes: CustomMailTemplate[];
   activeComposeMailTemplates: CustomMailTemplate[];
+  eventUiStudio: EventUiStudioConfig;
 }
 
 const PlatformContext = createContext<PlatformContextValue>({
@@ -38,6 +44,7 @@ const PlatformContext = createContext<PlatformContextValue>({
   mailTemplates: [],
   activeInboxMailThemes: [],
   activeComposeMailTemplates: [],
+  eventUiStudio: DEFAULT_EVENT_UI_STUDIO_CONFIG,
 });
 
 export function PlatformProvider({ children }: { children: React.ReactNode }) {
@@ -48,6 +55,9 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const [aboutConfig, setAboutConfig] = useState<AboutConfig>(DEFAULT_ABOUT_CONFIG);
   const [customThemes, setCustomThemes] = useState<CustomChatTheme[]>([]);
   const [mailTemplates, setMailTemplates] = useState<CustomMailTemplate[]>([]);
+  const [eventUiStudio, setEventUiStudio] = useState<EventUiStudioConfig>(
+    DEFAULT_EVENT_UI_STUDIO_CONFIG
+  );
 
   useEffect(() => {
     if (!firebaseUser) {
@@ -78,6 +88,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       setAboutConfig(DEFAULT_ABOUT_CONFIG);
       setCustomThemes([]);
       setMailTemplates([]);
+      setEventUiStudio(DEFAULT_EVENT_UI_STUDIO_CONFIG);
       applyCustomChatThemeOverlay(null);
       return;
     }
@@ -87,12 +98,14 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     const unsubAbout = subscribeToAboutConfig(setAboutConfig);
     const unsubThemes = subscribeToCustomThemes(setCustomThemes, activeOnly);
     const unsubMailTpls = subscribeToMailTemplates(setMailTemplates, activeOnly);
+    const unsubEventStudio = subscribeToEventUiStudioConfig(setEventUiStudio);
 
     return () => {
       unsubFeatures();
       unsubAbout();
       unsubThemes();
       unsubMailTpls();
+      unsubEventStudio();
     };
   }, [
     firebaseUser?.uid,
@@ -199,6 +212,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       mailTemplates,
       activeInboxMailThemes,
       activeComposeMailTemplates,
+      eventUiStudio,
     }),
     [
       rawFeatures,
@@ -209,6 +223,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       mailTemplates,
       activeInboxMailThemes,
       activeComposeMailTemplates,
+      eventUiStudio,
     ]
   );
 

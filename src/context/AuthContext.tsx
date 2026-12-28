@@ -1592,6 +1592,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       status: 'active' as const,
       deleteRequestedAt: undefined,
       deleteScheduledAt: undefined,
+      deleteScheduledAtMs: undefined,
     };
     setUser(updated);
     setDeletionNotice(null);

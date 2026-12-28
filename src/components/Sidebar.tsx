@@ -9,6 +9,7 @@ import { isSuperAdmin } from '../services/adminService';
 import { DEFAULT_DELETED_AVATAR, generateInitialAvatarDataUrl } from '../utils/avatarUtils';
 import type { ChatRoom, DirectoryUser, UserProfile } from '../types/chat';
 import { AppLogo } from './AppLogo';
+import { EventBanner } from './EventBanner';
 import {
   MessageSquarePlus,
   Search,
@@ -441,6 +442,9 @@ export function Sidebar({
           )}
         </div>
       </div>
+
+      {/* Global Admin Event / Wish Banner (sidebar_top placement) */}
+      <EventBanner placement="sidebar_top" />
 
       {/* Search & Filter Tabs */}
       <div className="px-3.5 py-2.5 border-b border-slate-800/60 bg-slate-900/30 space-y-2">

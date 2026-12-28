@@ -149,9 +149,9 @@ export function AdminReleaseTab({
                   {language === 'bn' ? 'APK ডাউনলোড লিঙ্ক' : 'APK Download URL'}
                 </span>
                 <a
-                  href={currentLiveRelease.apkDownloadUrl}
+                  href={/^https:\/\//i.test(currentLiveRelease.apkDownloadUrl || '') ? currentLiveRelease.apkDownloadUrl : '#'}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="text-xs text-sky-400 hover:text-sky-300 truncate block font-mono underline"
                 >
                   {currentLiveRelease.apkDownloadUrl}
@@ -163,9 +163,9 @@ export function AdminReleaseTab({
                 )}
               </div>
               <a
-                href={currentLiveRelease.apkDownloadUrl}
+                href={/^https:\/\//i.test(currentLiveRelease.apkDownloadUrl || '') ? currentLiveRelease.apkDownloadUrl : '#'}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold shrink-0 flex items-center gap-1.5 cursor-pointer self-start sm:self-auto border border-slate-700"
               >
                 <Download className="w-3.5 h-3.5" />

@@ -98,6 +98,10 @@
           "description": "ISO timestamp when deletion grace period expires",
           "maxLength": 64
         },
+        "deleteScheduledAtMs": {
+          "type": "number",
+          "description": "Epoch millisecond timestamp when deletion grace period expires for server-time enforcement"
+        },
         "themePreference": {
           "type": "string",
           "description": "Selected UI theme preference",
@@ -1534,7 +1538,7 @@
     },
     "/app_settings/{settingId}": {
       "schema": "AppSecuritySettings",
-      "description": "Global Admin-managed security policies, platform feature controls (/app_settings/platform_controls), dynamic About page (/app_settings/about_info), and public auth/maintenance flags (/app_settings/public_flags)"
+      "description": "Global Admin-managed security policies, platform feature controls (/app_settings/platform_controls), dynamic About page (/app_settings/about_info), Event & UI Studio (/app_settings/event_ui_studio), and public auth/maintenance flags (/app_settings/public_flags)"
     },
     "/custom_themes/{themeId}": {
       "schema": "CustomTheme",

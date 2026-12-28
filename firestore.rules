@@ -84,6 +84,37 @@ service cloud.firestore {
         : 3;
     }
 
+    function getAccountDeleteGraceMs() {
+      return (exists(/databases/$(database)/documents/app_settings/platform_controls)
+        && ('accountDeleteGraceDays' in get(/databases/$(database)/documents/app_settings/platform_controls).data)
+        && get(/databases/$(database)/documents/app_settings/platform_controls).data.accountDeleteGraceDays is number
+        && get(/databases/$(database)/documents/app_settings/platform_controls).data.accountDeleteGraceDays >= 0)
+        ? (get(/databases/$(database)/documents/app_settings/platform_controls).data.accountDeleteGraceDays * 86400000)
+        : 1296000000;
+    }
+
+    function getEffectiveMaxMailAliases(userData) {
+      return (('featureOverrides' in userData)
+        && userData.featureOverrides is map
+        && ('maxAliasesOverride' in userData.featureOverrides)
+        && userData.featureOverrides.maxAliasesOverride is number)
+        ? userData.featureOverrides.maxAliasesOverride
+        : ((exists(/databases/$(database)/documents/app_settings/platform_controls)
+            && ('maxMailAliasesPerUser' in get(/databases/$(database)/documents/app_settings/platform_controls).data)
+            && get(/databases/$(database)/documents/app_settings/platform_controls).data.maxMailAliasesPerUser is number)
+            ? get(/databases/$(database)/documents/app_settings/platform_controls).data.maxMailAliasesPerUser
+            : 3);
+    }
+
+    function isSelfListUnchangedOrToggled(prevList, nextList, uid) {
+      return prevList is list && nextList is list
+        && (
+          nextList == prevList ||
+          (uid in nextList && !(uid in prevList) && nextList.size() == prevList.size() + 1 && nextList.hasAll(prevList)) ||
+          (!(uid in nextList) && uid in prevList && prevList.size() == nextList.size() + 1 && prevList.hasAll(nextList))
+        );
+    }
+
     function hasAcceptedFriendshipForDm(participantIds) {
       return participantIds.size() == 2
         && participantIds[0] != participantIds[1]
@@ -142,7 +173,7 @@ service cloud.firestore {
           'userId', 'displayName', 'email', 'phoneNumber', 'initialPhoneNumber', 'initialPhoneSetAt',
           'phoneHistory', 'lastPhoneChangedAt', 'lastPhoneChangedAtMs', 'phoneChangeCooldownBypass', 'deviceLimits',
           'requireDeviceApproval', 'discoverableByPhone', 'photoURL', 'about', 'username',
-          'hasAppLockPin', 'status', 'deleteRequestedAt', 'deleteScheduledAt',
+          'hasAppLockPin', 'status', 'deleteRequestedAt', 'deleteScheduledAt', 'deleteScheduledAtMs',
           'themePreference', 'customThemeId', 'mailInboxThemeId', 'customWallpaperUrl', 'customWallpaperDim',
           'customWallpaperOverlayColor', 'customWallpaperBlur', 'customWallpaperFit',
           'primaryMailHandle', 'mailAliases', 'featureOverrides',
@@ -177,6 +208,7 @@ service cloud.firestore {
         && (!('status' in data) || data.status in ['active', 'scheduled_for_deletion', 'deleted'])
         && (!('deleteRequestedAt' in data) || data.deleteRequestedAt == null || (data.deleteRequestedAt is string && data.deleteRequestedAt.size() <= 64))
         && (!('deleteScheduledAt' in data) || data.deleteScheduledAt == null || (data.deleteScheduledAt is string && data.deleteScheduledAt.size() <= 64))
+        && (!('deleteScheduledAtMs' in data) || data.deleteScheduledAtMs == null || data.deleteScheduledAtMs is number)
         && (!('themePreference' in data) || data.themePreference in ['deep-slate', 'minimal-light', 'telegram-blue'])
         && (!('customThemeId' in data) || data.customThemeId == null || (data.customThemeId is string && data.customThemeId.size() <= 64))
         && (!('mailInboxThemeId' in data) || data.mailInboxThemeId == null || (data.mailInboxThemeId is string && data.mailInboxThemeId.size() <= 64))
@@ -676,6 +708,89 @@ service cloud.firestore {
         );
     }
 
+    function isSafeHttpsOrEmpty(val, maxLen) {
+      return val is string
+        && val.size() <= maxLen
+        && (val == '' || val.matches('^https://.*'));
+    }
+
+    function isValidNavDecorationEntry(decorations, key) {
+      return !(key in decorations) || (
+        decorations[key] is map
+        && decorations[key].keys().hasOnly(['emoji', 'badgeText', 'badgeBgColor', 'pulse', 'tooltipEn', 'tooltipBn'])
+        && (!('emoji' in decorations[key]) || (decorations[key].emoji is string && decorations[key].emoji.size() <= 16))
+        && (!('badgeText' in decorations[key]) || (decorations[key].badgeText is string && decorations[key].badgeText.size() <= 12))
+        && (!('badgeBgColor' in decorations[key]) || isHexColor(decorations[key].badgeBgColor))
+        && (!('pulse' in decorations[key]) || decorations[key].pulse is bool)
+        && (!('tooltipEn' in decorations[key]) || (decorations[key].tooltipEn is string && decorations[key].tooltipEn.size() <= 100))
+        && (!('tooltipBn' in decorations[key]) || (decorations[key].tooltipBn is string && decorations[key].tooltipBn.size() <= 100))
+      );
+    }
+
+    function isValidEventBanner(banner) {
+      return banner is map
+        && banner.keys().hasAll([
+          'enabled', 'campaignId', 'mediaType', 'mediaUrl',
+          'titleEn', 'titleBn', 'messageEn', 'messageBn',
+          'accentColor', 'ctaLabelEn', 'ctaLabelBn', 'ctaUrl',
+          'placement', 'dismissMode', 'showConfetti', 'startAt', 'endAt'
+        ])
+        && banner.keys().hasOnly([
+          'enabled', 'campaignId', 'mediaType', 'mediaUrl',
+          'titleEn', 'titleBn', 'messageEn', 'messageBn',
+          'accentColor', 'ctaLabelEn', 'ctaLabelBn', 'ctaUrl',
+          'placement', 'dismissMode', 'showConfetti', 'startAt', 'endAt'
+        ])
+        && banner.enabled is bool
+        && banner.campaignId is string && banner.campaignId.size() >= 1 && banner.campaignId.size() <= 64
+        && banner.mediaType in ['none', 'image', 'video']
+        && (
+          (banner.mediaType == 'video' && isSafeHttpsOrEmpty(banner.mediaUrl, 2000)) ||
+          (banner.mediaType != 'video' && isSafeMediaUrl(banner.mediaUrl))
+        )
+        && banner.titleEn is string && banner.titleEn.size() <= 120
+        && banner.titleBn is string && banner.titleBn.size() <= 120
+        && banner.messageEn is string && banner.messageEn.size() <= 400
+        && banner.messageBn is string && banner.messageBn.size() <= 400
+        && isHexColor(banner.accentColor)
+        && banner.ctaLabelEn is string && banner.ctaLabelEn.size() <= 40
+        && banner.ctaLabelBn is string && banner.ctaLabelBn.size() <= 40
+        && isSafeHttpsOrEmpty(banner.ctaUrl, 500)
+        && banner.placement in ['top_strip', 'sidebar_top', 'popup_modal']
+        && banner.dismissMode in ['session', 'daily', 'once', 'always']
+        && banner.showConfetti is bool
+        && banner.startAt is string && banner.startAt.size() <= 64
+        && banner.endAt is string && banner.endAt.size() <= 64;
+    }
+
+    function isValidEventUiStudioConfig(data) {
+      return data.keys().hasAll([
+          'banner', 'navButtonOrder', 'navDecorations',
+          'tieDecorationsToBannerSchedule', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'banner', 'navButtonOrder', 'navDecorations',
+          'tieDecorationsToBannerSchedule', 'updatedAt', 'updatedBy'
+        ])
+        && isValidEventBanner(data.banner)
+        && data.navButtonOrder is list
+        && data.navButtonOrder.size() == 6
+        && data.navButtonOrder.hasOnly(['chats', 'mail', 'friends', 'scan', 'share', 'admin'])
+        && data.navDecorations is map
+        && data.navDecorations.size() <= 7
+        && data.navDecorations.keys().hasOnly(['chats', 'mail', 'friends', 'scan', 'share', 'admin', 'settings'])
+        && isValidNavDecorationEntry(data.navDecorations, 'chats')
+        && isValidNavDecorationEntry(data.navDecorations, 'mail')
+        && isValidNavDecorationEntry(data.navDecorations, 'friends')
+        && isValidNavDecorationEntry(data.navDecorations, 'scan')
+        && isValidNavDecorationEntry(data.navDecorations, 'share')
+        && isValidNavDecorationEntry(data.navDecorations, 'admin')
+        && isValidNavDecorationEntry(data.navDecorations, 'settings')
+        && data.tieDecorationsToBannerSchedule is bool
+        && data.updatedAt is string && data.updatedAt.size() <= 64
+        && data.updatedBy is string && data.updatedBy.size() <= 150;
+    }
+
     function isValidMailHandleId(handle) {
       return handle is string
         && handle.size() >= 3
@@ -1013,16 +1128,26 @@ service cloud.firestore {
           (isCallerNotBanned() &&
             incoming().diff(existing()).affectedKeys().hasOnly(['primaryMailHandle', 'mailAliases']) &&
             (!('primaryMailHandle' in incoming().diff(existing()).affectedKeys()) ||
-              (incoming().primaryMailHandle is string && incoming().primaryMailHandle.size() >= 3 && !isReservedMailHandle(incoming().primaryMailHandle)))) ||
+              (incoming().primaryMailHandle is string && incoming().primaryMailHandle.size() >= 3 && !isReservedMailHandle(incoming().primaryMailHandle))) &&
+            (!('mailAliases' in incoming().diff(existing()).affectedKeys()) ||
+              !(incoming().mailAliases is list) ||
+              incoming().mailAliases.size() <= getEffectiveMaxMailAliases(existing()) ||
+              (('mailAliases' in existing()) && existing().mailAliases is list && incoming().mailAliases.size() <= existing().mailAliases.size()))) ||
           // Action 4: Acknowledge official warning
           (incoming().diff(existing()).affectedKeys().hasOnly(['warningDismissed']) && incoming().warningDismissed == true) ||
-          // Action 5: Schedule 15-day deletion or restore account
-          (incoming().diff(existing()).affectedKeys().hasOnly(['status', 'deleteRequestedAt', 'deleteScheduledAt', 'isOnline', 'lastSeen']) &&
-            incoming().status in ['active', 'scheduled_for_deletion']) ||
-          // Action 5B: Finalize expired scheduled deletion & anonymize personal identity fields
+          // Action 5: Schedule deletion (enforces server-time grace period) or restore account
+          (incoming().diff(existing()).affectedKeys().hasOnly(['status', 'deleteRequestedAt', 'deleteScheduledAt', 'deleteScheduledAtMs', 'isOnline', 'lastSeen']) &&
+            incoming().status in ['active', 'scheduled_for_deletion'] &&
+            (incoming().status != 'scheduled_for_deletion' ||
+              (('deleteScheduledAtMs' in incoming()) &&
+                incoming().deleteScheduledAtMs is number &&
+                incoming().deleteScheduledAtMs >= request.time.toMillis() + getAccountDeleteGraceMs() - 300000))) ||
+          // Action 5B: Finalize expired scheduled deletion (verified against server time when deleteScheduledAtMs is set) & anonymize personal identity fields
           (incoming().status == 'deleted' &&
             ('status' in existing()) && existing().status == 'scheduled_for_deletion' &&
             ('deleteScheduledAt' in existing()) && existing().deleteScheduledAt is string &&
+            (!('deleteScheduledAtMs' in existing()) || existing().deleteScheduledAtMs == null ||
+              (existing().deleteScheduledAtMs is number && request.time.toMillis() >= existing().deleteScheduledAtMs)) &&
             incoming().displayName == 'Deleted Account' &&
             !('username' in incoming()) &&
             (!('isBanned' in existing()) || existing().isBanned != true || !('phoneNumber' in incoming().diff(existing()).affectedKeys())) &&
@@ -1062,8 +1187,10 @@ service cloud.firestore {
           && (
             isAdmin() ||
             (isOwner(userId)
-              && (!('approvalMethod' in incoming()) || incoming().approvalMethod != 'admin')
-              && (!('rejectedByDeviceId' in incoming()) || incoming().rejectedByDeviceId == null))
+              && (!('approvalMethod' in incoming()) || incoming().approvalMethod == null)
+              && (!('approvedByDeviceId' in incoming()) || incoming().approvedByDeviceId == null)
+              && (!('rejectedByDeviceId' in incoming()) || incoming().rejectedByDeviceId == null)
+              && (!('qrApprovedAt' in incoming()) || incoming().qrApprovedAt == null))
           );
         allow update: if isSignedIn() && isValidId(userId) && isValidId(deviceId)
           && isValidDeviceSession(incoming(), userId, deviceId)
@@ -1077,16 +1204,23 @@ service cloud.firestore {
               && (!(existing().status == 'rejected' && incoming().status == 'pending_approval') ||
                 (incoming().isPrimaryTrusted == false && (!('rejectedByDeviceId' in incoming()) || incoming().rejectedByDeviceId == null)))
               && (!('approvalMethod' in incoming()) || incoming().approvalMethod != 'admin')
-              && (!(existing().status == 'pending_approval' && incoming().status == 'active' &&
-                  ('approvalMethod' in incoming()) && incoming().approvalMethod in ['device_tap', 'qr_scan']) ||
-                (('approvedByDeviceId' in incoming()) && incoming().approvedByDeviceId is string && incoming().approvedByDeviceId != deviceId
-                  && exists(/databases/$(database)/documents/users/$(userId)/sessions/$(incoming().approvedByDeviceId))
-                  && get(/databases/$(database)/documents/users/$(userId)/sessions/$(incoming().approvedByDeviceId)).data.status == 'active'))
-              && (!(existing().status == 'pending_approval' && incoming().status == 'active' &&
-                  ('approvalMethod' in incoming()) && incoming().approvalMethod == 'app_lock_pin') ||
-                (isPinDeviceApprovalAllowed()
-                  && exists(/databases/$(database)/documents/users/$(userId)/private/security)
-                  && get(/databases/$(database)/documents/users/$(userId)).data.hasAppLockPin == true)))
+              && (
+                !(existing().status == 'pending_approval' && incoming().status == 'active') ||
+                (
+                  ('approvalMethod' in incoming()) && (
+                    (incoming().approvalMethod in ['device_tap', 'qr_scan']
+                      && ('approvedByDeviceId' in incoming())
+                      && incoming().approvedByDeviceId is string
+                      && incoming().approvedByDeviceId != deviceId
+                      && exists(/databases/$(database)/documents/users/$(userId)/sessions/$(incoming().approvedByDeviceId))
+                      && get(/databases/$(database)/documents/users/$(userId)/sessions/$(incoming().approvedByDeviceId)).data.status == 'active') ||
+                    (incoming().approvalMethod == 'app_lock_pin'
+                      && isPinDeviceApprovalAllowed()
+                      && exists(/databases/$(database)/documents/users/$(userId)/private/security)
+                      && get(/databases/$(database)/documents/users/$(userId)).data.hasAppLockPin == true)
+                  )
+                )
+              ))
           );
         allow delete: if isValidId(userId) && isValidId(deviceId) && (
           isAdmin() ||
@@ -1159,6 +1293,7 @@ service cloud.firestore {
           (isCallerNotBanned()
             && existing().isBlocked != true
             && (!('manualBlock' in existing()) || existing().manualBlock != true)
+            && (!('bannedUids' in existing()) || existing().bannedUids.size() == 0)
             && incoming().isBlocked == existing().isBlocked
             && !(request.auth.uid in existing().accountUids)
             && request.auth.uid in incoming().accountUids
@@ -1386,14 +1521,16 @@ service cloud.firestore {
             ]) &&
             (!('lastMessageSenderId' in incoming().diff(existing()).affectedKeys()) ||
               incoming().lastMessageSenderId == request.auth.uid ||
-              incoming().lastMessageSenderId in ['', 'system'] ||
+              incoming().lastMessageSenderId == '' ||
+              (existing().type == 'group' && incoming().lastMessageSenderId == 'system') ||
               (incoming().lastMessageId is string &&
                 incoming().lastMessageId.size() >= 1 &&
                 exists(/databases/$(database)/documents/chats/$(chatId)/messages/$(incoming().lastMessageId)) &&
                 get(/databases/$(database)/documents/chats/$(chatId)/messages/$(incoming().lastMessageId)).data.senderId == incoming().lastMessageSenderId))) ||
-          // Action 2: Group admin manages title, settings, members, bans, and admins
+          // Action 2: Group admin manages title, settings, members, bans, and admins (fails closed if adminIds missing)
           (isCallerNotBanned() && existing().type == 'group' &&
-            (!('adminIds' in existing()) || request.auth.uid in existing().adminIds || (('creatorId' in existing()) && existing().creatorId == request.auth.uid)) &&
+            ((('adminIds' in existing()) && request.auth.uid in existing().adminIds) ||
+             (('creatorId' in existing()) && existing().creatorId == request.auth.uid)) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'description', 'visibility', 'joinPolicy', 'bannedUserIds',
               'participantIds', 'participantDetails', 'adminIds',
@@ -1594,6 +1731,8 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds
           && (request.auth.uid == existing().callerId || request.auth.uid == existing().calleeId)
+          && incoming().status in ['ringing', 'answered', 'declined', 'ended', 'missed']
+          && (!('answer' in incoming().diff(existing()).affectedKeys()) || request.auth.uid == existing().calleeId)
           && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'answer', 'updatedAt']);
 
         allow delete: if isValidId(chatId) && isValidId(callId) && (
@@ -1703,7 +1842,7 @@ service cloud.firestore {
       allow get: if isValidId(settingId) && (
         settingId == 'public_flags' ||
         isAdmin() ||
-        (isSignedIn() && settingId in ['security', 'platform_controls', 'about_info'])
+        (isSignedIn() && settingId in ['security', 'platform_controls', 'about_info', 'event_ui_studio'])
       );
       allow list: if isAdmin();
       allow create, update: if isAdmin() && isValidId(settingId) && (
@@ -1711,7 +1850,8 @@ service cloud.firestore {
         (settingId == 'admin_security' && isValidAdminSecuritySettings(incoming())) ||
         (settingId == 'public_flags' && isValidPublicAuthFlags(incoming())) ||
         (settingId == 'platform_controls' && isValidPlatformFeatureConfig(incoming())) ||
-        (settingId == 'about_info' && isValidAboutConfig(incoming()))
+        (settingId == 'about_info' && isValidAboutConfig(incoming())) ||
+        (settingId == 'event_ui_studio' && isValidEventUiStudioConfig(incoming()))
       );
       allow delete: if isAdmin() && isValidId(settingId);
     }
@@ -1803,6 +1943,9 @@ service cloud.firestore {
           && incoming().starredBy.size() == 0
           && incoming().trashedBy.size() == 0
           && incoming().deletedBy.size() == 0
+          && exists(/databases/$(database)/documents/mail_handles/$(incoming().senderHandle))
+          && get(/databases/$(database)/documents/mail_handles/$(incoming().senderHandle)).data.active == true
+          && get(/databases/$(database)/documents/mail_handles/$(incoming().senderHandle)).data.ownerUid == request.auth.uid
           && exists(/databases/$(database)/documents/mail_handles/$(incoming().recipientHandle))
           && get(/databases/$(database)/documents/mail_handles/$(incoming().recipientHandle)).data.active == true
           && get(/databases/$(database)/documents/mail_handles/$(incoming().recipientHandle)).data.ownerUid == incoming().recipientUid)
@@ -1820,13 +1963,19 @@ service cloud.firestore {
           && (
             (isCallerNotBanned()
               && incoming().diff(existing()).affectedKeys().hasOnly(['replyCount', 'lastReplyAt', 'updatedAt', 'readByRecipient'])
-              && incoming().replyCount == existing().replyCount + 1) ||
+              && incoming().replyCount == existing().replyCount + 1
+              && (!('readByRecipient' in incoming().diff(existing()).affectedKeys()) ||
+                  (request.auth.uid == existing().senderUid && incoming().readByRecipient == false))) ||
             (request.auth.uid == existing().recipientUid
               && incoming().diff(existing()).affectedKeys().hasOnly(['readByRecipient', 'readAt'])
               && incoming().readByRecipient == true) ||
-            incoming().diff(existing()).affectedKeys().hasOnly(['starredBy']) ||
-            incoming().diff(existing()).affectedKeys().hasOnly(['trashedBy', 'updatedAt']) ||
-            incoming().diff(existing()).affectedKeys().hasOnly(['deletedBy', 'trashedBy', 'updatedAt'])
+            (incoming().diff(existing()).affectedKeys().hasOnly(['starredBy']) &&
+              isSelfListUnchangedOrToggled(existing().starredBy, incoming().starredBy, request.auth.uid)) ||
+            (incoming().diff(existing()).affectedKeys().hasOnly(['trashedBy', 'updatedAt']) &&
+              isSelfListUnchangedOrToggled(existing().trashedBy, incoming().trashedBy, request.auth.uid)) ||
+            (incoming().diff(existing()).affectedKeys().hasOnly(['deletedBy', 'trashedBy', 'updatedAt']) &&
+              isSelfListUnchangedOrToggled(existing().deletedBy, incoming().deletedBy, request.auth.uid) &&
+              isSelfListUnchangedOrToggled(existing().trashedBy, incoming().trashedBy, request.auth.uid))
           ))
       );
       allow delete: if isValidId(mailId) && isAdmin();

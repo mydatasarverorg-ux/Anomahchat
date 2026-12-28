@@ -69,14 +69,11 @@ export const DEFAULT_ADMIN_SECURITY_SETTINGS: AdminSecuritySettings = {
 };
 
 export function generateQrChallengeToken(): string {
-  const bytes = new Uint8Array(16);
-  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
-    crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < bytes.length; i += 1) {
-      bytes[i] = Math.floor(Math.random() * 256);
-    }
+  if (typeof crypto === 'undefined' || typeof crypto.getRandomValues !== 'function') {
+    throw new Error('Secure random generator is unavailable in this browser.');
   }
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
@@ -704,7 +701,7 @@ export async function registerOrSyncDeviceSession(
           nextStatus = 'active';
         }
       } else if (existing.status === 'pending_approval') {
-        if (otherActive.length === 0 && !isLimitBlocked) {
+        if (isVerifiedAdmin && otherActive.length === 0 && !isLimitBlocked) {
           nextStatus = 'active';
           isPrimaryTrusted = true;
           adminAlertPending = false;

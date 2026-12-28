@@ -1557,6 +1557,23 @@ export async function hashAppLockPin(pin: string, salt: string): Promise<string>
   return bytesToHex(new Uint8Array(digest));
 }
 
+function timingSafeEqualHex(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+function purgeLegacyLocalPinCache(userId: string): void {
+  try {
+    localStorage.removeItem(`anomah_app_lock_${userId}`);
+  } catch {
+    // ignore storage access issues
+  }
+}
+
 export async function saveAppLockPin(userId: string, pin: string): Promise<void> {
   const cleanPin = pin.trim();
   if (!/^\d{4,6}$/.test(cleanPin)) {
@@ -1573,8 +1590,8 @@ export async function saveAppLockPin(userId: string, pin: string): Promise<void>
   await setDoc(doc(db, 'users', userId, 'private', 'security'), payload);
   await updateDoc(doc(db, 'users', userId), { hasAppLockPin: true });
   inMemoryPinGuard.delete(userId);
+  purgeLegacyLocalPinCache(userId);
   try {
-    localStorage.setItem(`anomah_app_lock_${userId}`, JSON.stringify(payload));
     localStorage.removeItem(`anomah_app_lock_guard_${userId}`);
   } catch {
     // ignore storage quota
@@ -1622,25 +1639,16 @@ export async function verifyAppLockPin(
 
   let lockConfig: UserSecurityLock | null = null;
   let securityDocExplicitlyMissing = false;
+  purgeLegacyLocalPinCache(userId);
   try {
     const snap = await getDoc(doc(db, 'users', userId, 'private', 'security'));
     if (snap.exists()) {
       lockConfig = snap.data() as UserSecurityLock;
-      try {
-        localStorage.setItem(`anomah_app_lock_${userId}`, JSON.stringify(lockConfig));
-      } catch {
-        // ignore storage quota
-      }
     } else {
       securityDocExplicitlyMissing = true;
     }
   } catch {
-    try {
-      const cached = localStorage.getItem(`anomah_app_lock_${userId}`);
-      if (cached) lockConfig = JSON.parse(cached) as UserSecurityLock;
-    } catch {
-      // ignore
-    }
+    // Fail closed when Firestore security config cannot be retrieved (never trust local hash cache)
   }
 
   if (!lockConfig?.pinHash || !lockConfig?.salt) {
@@ -1662,11 +1670,21 @@ export async function verifyAppLockPin(
   }
 
   const candidateHash = await hashAppLockPin(enteredPin, lockConfig.salt);
-  if (candidateHash === lockConfig.pinHash) {
+  if (timingSafeEqualHex(candidateHash, lockConfig.pinHash)) {
     inMemoryPinGuard.delete(userId);
     try {
       localStorage.removeItem(guardKey);
     } catch {}
+    // Transparently upgrade legacy SHA-256 PIN hashes to PBKDF2-SHA256
+    if (!lockConfig.salt.startsWith(PIN_PBKDF2_PREFIX)) {
+      const upgradedSalt = generateSalt();
+      const upgradedHash = await hashAppLockPin(enteredPin, upgradedSalt);
+      await setDoc(doc(db, 'users', userId, 'private', 'security'), {
+        pinHash: upgradedHash,
+        salt: upgradedSalt,
+        updatedAt: new Date().toISOString(),
+      }).catch(() => {});
+    }
     return { success: true };
   }
 
@@ -1707,6 +1725,7 @@ export async function scheduleAccountDeletion(
     status: 'scheduled_for_deletion',
     deleteRequestedAt: now.toISOString(),
     deleteScheduledAt: deleteDate.toISOString(),
+    deleteScheduledAtMs: deleteDate.getTime(),
     isOnline: false,
     lastSeen: now.toISOString(),
   });
@@ -1725,6 +1744,7 @@ export async function restoreAccount(userId: string): Promise<void> {
     status: 'active',
     deleteRequestedAt: null,
     deleteScheduledAt: null,
+    deleteScheduledAtMs: null,
     isOnline: true,
     lastSeen: nowIso,
   });

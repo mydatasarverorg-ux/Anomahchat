@@ -22,6 +22,13 @@ import { ConnectPreviewModal } from './components/ConnectPreviewModal';
 import { BannedScreen } from './components/BannedScreen';
 import { WarningNoticeModal } from './components/WarningNoticeModal';
 import { AnnouncementBanner } from './components/AnnouncementBanner';
+import { EventBanner } from './components/EventBanner';
+import {
+  getActiveDecoration,
+  getReadableTextColorForHex,
+  normalizeNavButtonOrder,
+  sanitizeHexColor,
+} from './services/eventStudioService';
 import { UpdateModal } from './components/UpdateModal';
 import { PendingDeviceGate } from './components/PendingDeviceGate';
 import { DeviceApprovalModal } from './components/DeviceApprovalModal';
@@ -614,7 +621,7 @@ function ChatDashboard({ user }: { user: UserProfile }) {
     [userSessions]
   );
   const { t, language } = useLanguage();
-  const { features } = usePlatform();
+  const { features, eventUiStudio } = usePlatform();
   const [chats, setChats] = useState<ChatRoom[]>([]);
   const [mails, setMails] = useState<AnomahMail[]>([]);
   const [friendships, setFriendships] = useState<Friendship[]>([]);
@@ -1185,6 +1192,9 @@ function ChatDashboard({ user }: { user: UserProfile }) {
       {/* Global Broadcast Announcement Banner */}
       {features.showGlobalAnnouncements && <AnnouncementBanner />}
 
+      {/* Global Admin Event / Video Wish Banner (top_strip placement) */}
+      {!ghostUser && <EventBanner placement="top_strip" />}
+
       {/* Admin Ghost Mode Top Persistent Banner */}
       {ghostUser && (
         <div className="bg-slate-900 text-white px-4 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2.5 z-50 shadow-sm animate-in slide-in-from-top-2 border-b border-sky-500/30">
@@ -1652,78 +1662,159 @@ function ChatDashboard({ user }: { user: UserProfile }) {
           </button>
         )}
 
-        {/* Mobile PWA / APK Compact Bottom Tab Bar (Dynamic auto-reflow when Admin toggles tabs) */}
+        {/* Mobile PWA / APK Compact Bottom Tab Bar (Dynamic auto-reflow & Admin-ordered) */}
         {(() => {
           const showMobileMail = features.enableMailSystem;
           const showMobileFriends = !ghostUser && features.enableFriendsSystem;
-          const totalTabs = 2 + (showMobileMail ? 1 : 0) + (showMobileFriends ? 1 : 0);
+          const mobileOrder = normalizeNavButtonOrder(eventUiStudio.navButtonOrder).filter(
+            (id) =>
+              id === 'chats' ||
+              (id === 'mail' && showMobileMail) ||
+              (id === 'friends' && showMobileFriends)
+          );
+          const totalTabs = mobileOrder.length + 1;
           const gridColsClass =
             totalTabs === 4 ? 'grid-cols-4' : totalTabs === 3 ? 'grid-cols-3' : 'grid-cols-2';
+
+          const renderMobileBadge = (
+            id: 'chats' | 'mail' | 'friends' | 'settings',
+            hasCounter: boolean
+          ) => {
+            const deco = getActiveDecoration(eventUiStudio, id);
+            if (!deco) return null;
+            if (deco.emoji) {
+              return (
+                <span
+                  className={`pointer-events-none absolute top-1 text-[11px] leading-none ${
+                    hasCounter ? 'left-1/2 -translate-x-5' : 'right-1/2 translate-x-5'
+                  } ${deco.pulse ? 'animate-pulse' : ''}`}
+                  aria-hidden="true"
+                >
+                  {deco.emoji}
+                </span>
+              );
+            }
+            if (deco.badgeText) {
+              const bg = sanitizeHexColor(deco.badgeBgColor, '#10b981');
+              return (
+                <span
+                  className={`pointer-events-none absolute top-1 px-1 py-0.5 rounded text-[7px] font-extrabold leading-none ${
+                    hasCounter ? 'left-1/2 -translate-x-6' : 'right-1/2 translate-x-6'
+                  } ${deco.pulse ? 'animate-pulse' : ''}`}
+                  style={{ backgroundColor: bg, color: getReadableTextColorForHex(bg) }}
+                >
+                  {deco.badgeText}
+                </span>
+              );
+            }
+            return null;
+          };
+
+          const settingsDeco = getActiveDecoration(eventUiStudio, 'settings');
+          const settingsTitle =
+            (language === 'bn'
+              ? settingsDeco?.tooltipBn || settingsDeco?.tooltipEn
+              : settingsDeco?.tooltipEn || settingsDeco?.tooltipBn) || undefined;
+
           return (
             <nav
               aria-label={language === 'bn' ? 'মোবাইল নেভিগেশন' : 'Mobile navigation'}
               className={`md:hidden shrink-0 h-14 bg-slate-900/95 backdrop-blur-md border-t border-slate-800/80 grid ${gridColsClass} items-center z-20`}
             >
+              {mobileOrder.map((id) => {
+                const deco = getActiveDecoration(eventUiStudio, id);
+                const customTitle =
+                  (language === 'bn'
+                    ? deco?.tooltipBn || deco?.tooltipEn
+                    : deco?.tooltipEn || deco?.tooltipBn) || undefined;
+
+                if (id === 'chats') {
+                  return (
+                    <button
+                      key="chats"
+                      type="button"
+                      title={customTitle}
+                      onClick={() => {
+                        setActiveMainView('chats');
+                        document
+                          .getElementById('sidebar-chat-list')
+                          ?.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      className={`relative min-h-[44px] h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer transition ${
+                        activeMainView === 'chats'
+                          ? 'text-emerald-400'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <MessageCircle className="w-5 h-5" />
+                      <span className="text-[10px] font-semibold tracking-tight whitespace-nowrap">
+                        {language === 'bn' ? 'চ্যাট' : 'Chats'}
+                      </span>
+                      {renderMobileBadge('chats', false)}
+                    </button>
+                  );
+                }
+
+                if (id === 'mail') {
+                  return (
+                    <button
+                      key="mail"
+                      type="button"
+                      title={customTitle}
+                      onClick={() => {
+                        setActiveChatId(null);
+                        setSelectedChat(null);
+                        setActiveMainView('mail');
+                      }}
+                      className={`relative min-h-[44px] h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer transition ${
+                        activeMainView === 'mail'
+                          ? 'text-emerald-400'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <Mail className="w-5 h-5" />
+                      <span className="text-[10px] font-semibold tracking-tight whitespace-nowrap">
+                        {language === 'bn' ? 'মেইল' : 'Mail'}
+                      </span>
+                      {unreadMailCount > 0 && (
+                        <span className="absolute top-1.5 right-1/2 translate-x-4 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-slate-950 text-[9px] font-extrabold flex items-center justify-center shadow">
+                          {unreadMailCount > 99 ? '99+' : unreadMailCount}
+                        </span>
+                      )}
+                      {renderMobileBadge('mail', unreadMailCount > 0)}
+                    </button>
+                  );
+                }
+
+                if (id === 'friends') {
+                  return (
+                    <button
+                      key="friends"
+                      type="button"
+                      title={customTitle}
+                      onClick={() => setShowRequests(true)}
+                      className="relative min-h-[44px] h-full flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-white cursor-pointer transition"
+                    >
+                      <UserCheck className="w-5 h-5" />
+                      <span className="text-[10px] font-medium tracking-tight whitespace-nowrap">
+                        {language === 'bn' ? 'ফ্রেন্ডস' : 'Friends'}
+                      </span>
+                      {pendingRequestsCount > 0 && (
+                        <span className="absolute top-1.5 right-1/2 translate-x-4 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-slate-950 text-[9px] font-extrabold flex items-center justify-center shadow">
+                          {pendingRequestsCount > 99 ? '99+' : pendingRequestsCount}
+                        </span>
+                      )}
+                      {renderMobileBadge('friends', pendingRequestsCount > 0)}
+                    </button>
+                  );
+                }
+
+                return null;
+              })}
+
               <button
                 type="button"
-                onClick={() => {
-                  setActiveMainView('chats');
-                  document.getElementById('sidebar-chat-list')?.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                className={`min-h-[44px] h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer transition ${
-                  activeMainView === 'chats' ? 'text-emerald-400' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <MessageCircle className="w-5 h-5" />
-                <span className="text-[10px] font-semibold tracking-tight whitespace-nowrap">
-                  {language === 'bn' ? 'চ্যাট' : 'Chats'}
-                </span>
-              </button>
-
-              {showMobileMail && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveChatId(null);
-                    setSelectedChat(null);
-                    setActiveMainView('mail');
-                  }}
-                  className={`relative min-h-[44px] h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer transition ${
-                    activeMainView === 'mail' ? 'text-emerald-400' : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  <Mail className="w-5 h-5" />
-                  <span className="text-[10px] font-semibold tracking-tight whitespace-nowrap">
-                    {language === 'bn' ? 'মেইল' : 'Mail'}
-                  </span>
-                  {unreadMailCount > 0 && (
-                    <span className="absolute top-1.5 right-1/2 translate-x-4 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-slate-950 text-[9px] font-extrabold flex items-center justify-center shadow">
-                      {unreadMailCount > 99 ? '99+' : unreadMailCount}
-                    </span>
-                  )}
-                </button>
-              )}
-
-              {showMobileFriends && (
-                <button
-                  type="button"
-                  onClick={() => setShowRequests(true)}
-                  className="relative min-h-[44px] h-full flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-white cursor-pointer transition"
-                >
-                  <UserCheck className="w-5 h-5" />
-                  <span className="text-[10px] font-medium tracking-tight whitespace-nowrap">
-                    {language === 'bn' ? 'ফ্রেন্ডস' : 'Friends'}
-                  </span>
-                  {pendingRequestsCount > 0 && (
-                    <span className="absolute top-1.5 right-1/2 translate-x-4 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-slate-950 text-[9px] font-extrabold flex items-center justify-center shadow">
-                      {pendingRequestsCount > 99 ? '99+' : pendingRequestsCount}
-                    </span>
-                  )}
-                </button>
-              )}
-
-              <button
-                type="button"
+                title={settingsTitle}
                 onClick={() => {
                   if (ghostUser) {
                     handleExitGhostMode();
@@ -1734,7 +1825,11 @@ function ChatDashboard({ user }: { user: UserProfile }) {
                 }}
                 className="relative min-h-[44px] h-full flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-white cursor-pointer transition"
               >
-                {ghostUser ? <ArrowLeft className="w-5 h-5 text-sky-400" /> : <Settings className="w-5 h-5" />}
+                {ghostUser ? (
+                  <ArrowLeft className="w-5 h-5 text-sky-400" />
+                ) : (
+                  <Settings className="w-5 h-5" />
+                )}
                 <span className="text-[10px] font-medium tracking-tight whitespace-nowrap">
                   {ghostUser
                     ? language === 'bn'
@@ -1747,6 +1842,7 @@ function ChatDashboard({ user }: { user: UserProfile }) {
                 {!ghostUser && deviceAttentionCount > 0 && (
                   <span className="absolute top-2 right-1/2 translate-x-3.5 w-2 h-2 rounded-full bg-amber-400" />
                 )}
+                {!ghostUser && renderMobileBadge('settings', deviceAttentionCount > 0)}
               </button>
             </nav>
           );
@@ -1856,6 +1952,9 @@ function ChatDashboard({ user }: { user: UserProfile }) {
           />
         </Suspense>
       )}
+
+      {/* Global Admin Event / Video Wish Popup Modal */}
+      {!ghostUser && !showAdmin && <EventBanner placement="popup_modal" />}
 
       {/* Modals */}
       {showNewChat && (
