@@ -249,13 +249,36 @@ public class MainActivity extends BridgeActivity {
             // Keep all interactive UI strictly inside safe system-bar, cutout, and keyboard insets
             // while the seamless theme background fills edge-to-edge behind status & gesture bars
             final View contentRoot = findViewById(android.R.id.content);
+            final int[] lastBottomInset = new int[]{-1};
             if (contentRoot != null) {
+                final int minContentPx = Math.round(160 * getResources().getDisplayMetrics().density);
                 ViewCompat.setOnApplyWindowInsetsListener(contentRoot, (v, windowInsets) -> {
                     Insets bars = windowInsets.getInsets(
                             WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
                     );
                     Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
-                    v.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, ime.bottom));
+                    int bottomInset = Math.max(bars.bottom, ime.bottom);
+                    int rootHeight = v.getRootView() != null ? v.getRootView().getHeight() : 0;
+                    if (rootHeight > minContentPx + bars.top) {
+                        int maxBottom = Math.max(bars.bottom, rootHeight - bars.top - minContentPx);
+                        if (bottomInset > maxBottom) {
+                            bottomInset = maxBottom;
+                        }
+                    }
+                    v.setPadding(bars.left, bars.top, bars.right, bottomInset);
+                    if (bottomInset != lastBottomInset[0]) {
+                        lastBottomInset[0] = bottomInset;
+                        try {
+                            WebView wv = getBridge() != null ? getBridge().getWebView() : null;
+                            if (wv != null) {
+                                wv.post(() -> {
+                                    wv.requestLayout();
+                                    wv.invalidate();
+                                });
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    }
                     return WindowInsetsCompat.CONSUMED;
                 });
                 ViewCompat.requestApplyInsets(contentRoot);
@@ -582,10 +605,13 @@ public class MainActivity extends BridgeActivity {
                                             } catch (Exception ignored) {
                                             }
                                         }
-                                        try {
-                                            tv.destroy();
-                                        } catch (Exception ignored) {
-                                        }
+                                        tv.post(() -> {
+                                            try {
+                                                tv.stopLoading();
+                                                tv.destroy();
+                                            } catch (Exception ignored) {
+                                            }
+                                        });
                                         return true;
                                     }
                                 });
@@ -764,6 +790,11 @@ public class MainActivity extends BridgeActivity {
                         });
 
                         authDialog.setContentView(rootLayout);
+                        Window dialogWindow = authDialog.getWindow();
+                        if (dialogWindow != null) {
+                            WindowCompat.setDecorFitsSystemWindows(dialogWindow, true);
+                            dialogWindow.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+                        }
                         authDialog.show();
 
                         WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;

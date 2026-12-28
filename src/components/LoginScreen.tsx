@@ -226,7 +226,7 @@ export function LoginScreen() {
   const activeError = localError || authError;
 
   return (
-    <div className="min-h-screen bg-slate-950 chat-canvas-pattern text-slate-100 flex flex-col items-center justify-between p-4 sm:p-6 relative safe-area-container">
+    <div className="min-h-full min-h-[100dvh] w-full overflow-y-auto bg-slate-950 chat-canvas-pattern text-slate-100 flex flex-col items-center justify-between p-4 sm:p-6 pb-8 scroll-pb-24 relative safe-area-container">
       {/* Top Language Toggle */}
       {publicAuthFlags.allowLanguageSwitching !== false && (
         <div className="w-full max-w-5xl flex items-center justify-end pt-1">

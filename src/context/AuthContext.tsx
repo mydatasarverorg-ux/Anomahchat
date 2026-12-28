@@ -421,6 +421,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Prevents locking the user out immediately during an explicit login/signup action
   const explicitAuthInProgressRef = useRef(false);
+  const signingOutRef = useRef(false);
   const magicLinkCheckedRef = useRef(false);
   const pendingMagicLinkUrlRef = useRef<string | null>(null);
   const knownPendingAlertIdsRef = useRef<Set<string>>(new Set());
@@ -667,7 +668,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           wasSessionActiveRef.current = true;
         } else if (mine.status === 'rejected') {
           wasSessionActiveRef.current = false;
-        } else if (mine.status === 'logged_out' && !explicitAuthInProgressRef.current) {
+        } else if (
+          mine.status === 'logged_out' &&
+          !explicitAuthInProgressRef.current &&
+          !signingOutRef.current
+        ) {
           wasSessionActiveRef.current = false;
           const lang = getActiveLanguage();
           setAuthError(
@@ -683,7 +688,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setCurrentDeviceSession(mine);
       } else {
         setCurrentDeviceSession(null);
-        if (wasSessionActiveRef.current && !explicitAuthInProgressRef.current) {
+        if (
+          wasSessionActiveRef.current &&
+          !explicitAuthInProgressRef.current &&
+          !signingOutRef.current
+        ) {
           wasSessionActiveRef.current = false;
           const lang = getActiveLanguage();
           setAuthError(
@@ -1593,19 +1602,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const signOutUser = async () => {
+    signingOutRef.current = true;
     wasSessionActiveRef.current = false;
-    if (user) {
-      clearPinSessionUnlocked(user.userId);
-      await setPresence(user.userId, false);
-      await markDeviceSessionLoggedOut(user.userId, currentDeviceId);
+    try {
+      if (user) {
+        clearPinSessionUnlocked(user.userId);
+        // Never let slow/offline Firestore cleanup block signing out and switching accounts
+        await Promise.race([
+          Promise.allSettled([
+            setPresence(user.userId, false),
+            markDeviceSessionLoggedOut(user.userId, currentDeviceId),
+          ]),
+          new Promise<void>((resolve) => setTimeout(resolve, 2500)),
+        ]);
+      }
+    } finally {
+      await signOut(auth).catch(() => {});
+      setUser(null);
+      setFirebaseUser(null);
+      setUserSessions([]);
+      setCurrentDeviceSession(null);
+      setAuthError(null);
+      setSessionSyncError(null);
+      setDeletionNotice(null);
+      setIsAppLocked(false);
+      signingOutRef.current = false;
     }
-    await signOut(auth);
-    setUser(null);
-    setFirebaseUser(null);
-    setUserSessions([]);
-    setCurrentDeviceSession(null);
-    setDeletionNotice(null);
-    setIsAppLocked(false);
   };
 
   const requestAccountDeletion = async () => {
