@@ -246,40 +246,58 @@ public class MainActivity extends BridgeActivity {
             boolean savedBarLight = themePrefs.getBoolean(KEY_LAST_BAR_IS_LIGHT, false);
             applySystemBarTheme(savedBarHex, savedBarLight, false);
 
-            // Keep all interactive UI strictly inside safe system-bar, cutout, and keyboard insets
-            // while the seamless theme background fills edge-to-edge behind status & gesture bars
+            // Single clean source of truth for system-bar, cutout, and keyboard insets
+            // (Capacitor 8 SystemBars insetsHandling is disabled so DecorView never double-pads the IME)
+            final View decorRoot = window.getDecorView();
             final View contentRoot = findViewById(android.R.id.content);
-            final int[] lastBottomInset = new int[]{-1};
             if (contentRoot != null) {
-                final int minContentPx = Math.round(160 * getResources().getDisplayMetrics().density);
                 ViewCompat.setOnApplyWindowInsetsListener(contentRoot, (v, windowInsets) -> {
+                    // Belt-and-suspenders: ensure DecorView never applies a second keyboard padding
+                    if (decorRoot != null && (decorRoot.getPaddingLeft() != 0
+                            || decorRoot.getPaddingTop() != 0
+                            || decorRoot.getPaddingRight() != 0
+                            || decorRoot.getPaddingBottom() != 0)) {
+                        decorRoot.setPadding(0, 0, 0, 0);
+                    }
+
                     Insets bars = windowInsets.getInsets(
                             WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
                     );
                     Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
-                    int bottomInset = Math.max(bars.bottom, ime.bottom);
-                    int rootHeight = v.getRootView() != null ? v.getRootView().getHeight() : 0;
-                    if (rootHeight > minContentPx + bars.top) {
-                        int maxBottom = Math.max(bars.bottom, rootHeight - bars.top - minContentPx);
+                    boolean imeVisible = windowInsets.isVisible(WindowInsetsCompat.Type.ime());
+                    int bottomInset = imeVisible ? Math.max(bars.bottom, ime.bottom) : bars.bottom;
+
+                    // Prevent double-shrinking if an OEM ROM also shrinks the window height via adjustResize
+                    int decorH = decorRoot != null ? decorRoot.getHeight() : 0;
+                    int contentH = v.getHeight();
+                    if (decorH > 0 && contentH > 0) {
+                        int alreadyShrunk = Math.max(0, decorH - contentH);
+                        if (alreadyShrunk > bars.bottom) {
+                            bottomInset = Math.max(bars.bottom, bottomInset - alreadyShrunk);
+                        }
+                    }
+
+                    // Keep a guaranteed minimum visible viewport so the WebView can never collapse to blank
+                    final int minContentPx = Math.round(180 * getResources().getDisplayMetrics().density);
+                    int effectiveH = contentH > 0 ? contentH : decorH;
+                    if (effectiveH > minContentPx + bars.top) {
+                        int maxBottom = Math.max(bars.bottom, effectiveH - bars.top - minContentPx);
                         if (bottomInset > maxBottom) {
                             bottomInset = maxBottom;
                         }
                     }
+
                     v.setPadding(bars.left, bars.top, bars.right, bottomInset);
-                    if (bottomInset != lastBottomInset[0]) {
-                        lastBottomInset[0] = bottomInset;
-                        try {
-                            WebView wv = getBridge() != null ? getBridge().getWebView() : null;
-                            if (wv != null) {
-                                wv.post(() -> {
-                                    wv.requestLayout();
-                                    wv.invalidate();
-                                });
-                            }
-                        } catch (Exception ignored) {
-                        }
-                    }
-                    return WindowInsetsCompat.CONSUMED;
+
+                    // Zero out consumed insets instead of returning WindowInsetsCompat.CONSUMED
+                    // (returning CONSUMED stalls Chromium safe-area/IME recalculation: crbug/461332423)
+                    return new WindowInsetsCompat.Builder(windowInsets)
+                            .setInsets(
+                                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout(),
+                                    Insets.of(0, 0, 0, 0)
+                            )
+                            .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, 0))
+                            .build();
                 });
                 ViewCompat.requestApplyInsets(contentRoot);
             }
@@ -892,6 +910,14 @@ public class MainActivity extends BridgeActivity {
         View contentRoot = findViewById(android.R.id.content);
         if (contentRoot != null) {
             contentRoot.setBackgroundColor(parsedColor);
+        }
+
+        try {
+            WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+            if (webView != null) {
+                webView.setBackgroundColor(parsedColor);
+            }
+        } catch (Exception ignored) {
         }
 
         if (persist) {

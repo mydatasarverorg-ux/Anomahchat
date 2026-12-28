@@ -2460,6 +2460,31 @@ function MainContent() {
 }
 
 export default function App() {
+  useEffect(() => {
+    const handleFocusIn = (e: FocusEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      const tag = target.tagName;
+      if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') return;
+      if (target instanceof HTMLInputElement) {
+        const nonTextTypes = new Set(['checkbox', 'radio', 'range', 'file', 'color', 'button', 'submit']);
+        if (nonTextTypes.has(target.type)) return;
+      }
+      if (!isNativeApkApp() && window.innerWidth >= 768) return;
+      window.setTimeout(() => {
+        try {
+          if (document.activeElement === target) {
+            target.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+          }
+        } catch {
+          // ignore scrollIntoView issues on older WebViews
+        }
+      }, 280);
+    };
+    document.addEventListener('focusin', handleFocusIn, true);
+    return () => document.removeEventListener('focusin', handleFocusIn, true);
+  }, []);
+
   return (
     <LanguageProvider>
       <AuthProvider>

@@ -4,12 +4,9 @@ import confetti from 'canvas-confetti';
 import {
   ExternalLink,
   Maximize2,
-  Pause,
   Play,
-  RotateCcw,
   Sparkles,
   Tv,
-  VolumeX,
   X,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
@@ -222,8 +219,8 @@ export interface EventVideoTvModalProps {
 }
 
 /**
- * In-app cinema / mini-TV player modal that opens when a user taps a banner video.
- * Always plays full uncropped video strictly MUTED inside the app.
+ * Pure, borderless full-view video overlay that opens when a user taps a banner video.
+ * No borders, no seek bar, no provider/technical labels — just the event video looping silently.
  */
 export function EventVideoTvModal({
   open,
@@ -241,11 +238,6 @@ export function EventVideoTvModal({
   const [candidateIdx, setCandidateIdx] = useState(0);
   const [useIframe, setUseIframe] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
-  const [isPlaying, setIsPlaying] = useState(true);
-  const [progress, setProgress] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const [currentTime, setCurrentTime] = useState(0);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
   const readyRef = useRef(false);
 
   const safeAccent = sanitizeHexColor(accentColor, '#10b981');
@@ -257,10 +249,6 @@ export function EventVideoTvModal({
     setCandidateIdx(0);
     setUseIframe(false);
     setVideoFailed(false);
-    setIsPlaying(true);
-    setProgress(0);
-    setCurrentTime(0);
-    setDuration(0);
     readyRef.current = false;
   }, [open, rawVideoUrl]);
 
@@ -300,45 +288,6 @@ export function EventVideoTvModal({
     }
   };
 
-  const togglePlayPause = () => {
-    const el = videoRef.current;
-    if (!el) return;
-    enforceMuted(el);
-    if (el.paused) {
-      el.play().catch(() => {});
-      setIsPlaying(true);
-    } else {
-      el.pause();
-      setIsPlaying(false);
-    }
-  };
-
-  const handleReplay = () => {
-    const el = videoRef.current;
-    if (!el) return;
-    enforceMuted(el);
-    el.currentTime = 0;
-    el.play().catch(() => {});
-    setIsPlaying(true);
-  };
-
-  const handleSeek = (val: number) => {
-    const el = videoRef.current;
-    if (!el || !Number.isFinite(el.duration) || el.duration <= 0) return;
-    const nextTime = (Math.min(100, Math.max(0, val)) / 100) * el.duration;
-    el.currentTime = nextTime;
-    setCurrentTime(nextTime);
-    setProgress(val);
-  };
-
-  const formatTime = (sec: number) => {
-    if (!Number.isFinite(sec) || sec <= 0) return '0:00';
-    const total = Math.floor(sec);
-    const m = Math.floor(total / 60);
-    const s = total % 60;
-    return `${m}:${String(s).padStart(2, '0')}`;
-  };
-
   const handleVideoError = () => {
     if (candidateIdx + 1 < videoInfo.streamCandidates.length) {
       setCandidateIdx((prev) => prev + 1);
@@ -351,186 +300,83 @@ export function EventVideoTvModal({
     setVideoFailed(true);
   };
 
+  const hasCaption = Boolean(title || message || (safeCtaUrl && ctaLabel));
+
   const modalNode = (
     <div
-      className="fixed inset-0 z-[90] bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
+      className="fixed inset-0 z-[90] bg-black/92 backdrop-blur-md flex flex-col items-center justify-center p-0 sm:p-6 animate-in fade-in duration-150"
       role="dialog"
       aria-modal="true"
-      aria-label={title || (bn ? 'ইভেন্ট ভিডিও প্লেয়ার' : 'Event Video Player')}
+      aria-label={title || (bn ? 'ইভেন্ট ভিডিও' : 'Event Video')}
       onClick={onClose}
     >
+      {/* Minimal floating close button */}
+      <button
+        type="button"
+        onClick={onClose}
+        className="fixed top-4 right-4 z-[95] w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition cursor-pointer backdrop-blur-sm"
+        aria-label={bn ? 'বন্ধ করুন' : 'Close'}
+      >
+        <X className="w-5 h-5" />
+      </button>
+
+      {/* Pure borderless video stage */}
       <div
-        className="w-full max-w-3xl bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh]"
+        className="w-full max-w-4xl flex flex-col items-center justify-center gap-4"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* TV Top Bezel */}
-        <div
-          className="h-1 w-full shrink-0"
-          style={{ backgroundColor: safeAccent }}
-        />
-        <div className="px-4 py-2.5 bg-slate-950/90 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <span
-              className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
-              style={{ backgroundColor: safeAccent, color: accentTextColor }}
-            >
-              <Tv className="w-4 h-4" />
-            </span>
-            <div className="min-w-0">
-              <div className="text-xs sm:text-sm font-bold text-white truncate">
-                {title || (bn ? 'ইভেন্ট ভিডিও' : 'Event Video')}
+        {useIframe && videoInfo.isGoogleDrive && videoInfo.previewUrl ? (
+          <iframe
+            src={videoInfo.previewUrl}
+            title={title || 'Event video'}
+            allow="autoplay; fullscreen"
+            allowFullScreen
+            sandbox="allow-scripts allow-same-origin allow-presentation"
+            referrerPolicy="no-referrer"
+            className="w-full aspect-video max-h-[82dvh] border-0 bg-black"
+          />
+        ) : videoFailed ? (
+          <p className="text-sm text-white/75 px-6 text-center">
+            {bn
+              ? 'ভিডিওটি এখন চালু করা যাচ্ছে না।'
+              : 'Unable to play this video right now.'}
+          </p>
+        ) : (
+          <video
+            key={activeSrc}
+            src={activeSrc}
+            autoPlay
+            muted
+            loop
+            playsInline
+            preload="auto"
+            onLoadedMetadata={(e) => enforceMuted(e.currentTarget)}
+            onCanPlay={(e) => {
+              readyRef.current = true;
+              enforceMuted(e.currentTarget);
+              e.currentTarget.play().catch(() => {});
+            }}
+            onPlay={(e) => enforceMuted(e.currentTarget)}
+            onVolumeChange={(e) => enforceMuted(e.currentTarget)}
+            onError={handleVideoError}
+            className="w-full max-h-[82dvh] object-contain border-0 outline-none bg-transparent select-none"
+          />
+        )}
+
+        {hasCaption && (
+          <div className="px-5 text-center space-y-2 max-w-2xl">
+            {title && (
+              <div className="text-sm sm:text-base font-bold text-white leading-snug drop-shadow">
+                {title}
               </div>
-              <div className="flex items-center gap-1.5 text-[10.5px] text-slate-400">
-                <VolumeX className="w-3 h-3 text-amber-400 shrink-0" />
-                <span className="truncate">
-                  {useIframe
-                    ? bn
-                      ? 'অ্যাপের ভেতরে Google Drive প্লেয়ার চালু আছে'
-                      : 'Playing inside app via Google Drive player'
-                    : bn
-                    ? 'অডিও ছাড়া (মিউট) মোডে চলছে'
-                    : 'Playing muted (no audio)'}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white flex items-center justify-center transition cursor-pointer shrink-0"
-            aria-label={bn ? 'বন্ধ করুন' : 'Close player'}
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Video Screen */}
-        <div className="relative w-full aspect-video bg-black flex items-center justify-center shrink-0">
-          {useIframe && videoInfo.isGoogleDrive && videoInfo.previewUrl ? (
-            <iframe
-              src={videoInfo.previewUrl}
-              title={title || 'Event video player'}
-              allow="autoplay; fullscreen"
-              allowFullScreen
-              sandbox="allow-scripts allow-same-origin allow-presentation"
-              referrerPolicy="no-referrer"
-              className="w-full h-full border-0 bg-black"
-            />
-          ) : videoFailed ? (
-            <div className="p-6 text-center space-y-2">
-              <Tv className="w-10 h-10 text-slate-500 mx-auto" />
-              <p className="text-xs sm:text-sm text-slate-300">
-                {bn
-                  ? 'ভিডিওটি এখন লোড করা যাচ্ছে না। লিংকটি পাবলিক ("Anyone with the link → Viewer") আছে কি না দেখুন।'
-                  : 'Unable to load this video right now. Verify the link is publicly viewable.'}
-              </p>
-            </div>
-          ) : (
-            <>
-              <video
-                ref={videoRef}
-                key={activeSrc}
-                src={activeSrc}
-                autoPlay
-                muted
-                loop
-                playsInline
-                preload="auto"
-                onClick={togglePlayPause}
-                onLoadedMetadata={(e) => {
-                  enforceMuted(e.currentTarget);
-                  setDuration(e.currentTarget.duration || 0);
-                }}
-                onCanPlay={(e) => {
-                  readyRef.current = true;
-                  enforceMuted(e.currentTarget);
-                  e.currentTarget
-                    .play()
-                    .then(() => setIsPlaying(true))
-                    .catch(() => setIsPlaying(false));
-                }}
-                onPlay={(e) => {
-                  enforceMuted(e.currentTarget);
-                  setIsPlaying(true);
-                }}
-                onPause={() => setIsPlaying(false)}
-                onVolumeChange={(e) => enforceMuted(e.currentTarget)}
-                onTimeUpdate={(e) => {
-                  const el = e.currentTarget;
-                  setCurrentTime(el.currentTime || 0);
-                  if (el.duration > 0) {
-                    setProgress((el.currentTime / el.duration) * 100);
-                  }
-                }}
-                onError={handleVideoError}
-                className="w-full h-full object-contain bg-black cursor-pointer"
-              />
-
-              {/* Subtle muted status tag */}
-              <div className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-black/65 border border-white/10 text-white text-[10.5px] font-semibold inline-flex items-center gap-1.5 pointer-events-none">
-                <VolumeX className="w-3.5 h-3.5 text-amber-300" />
-                <span>{bn ? 'মিউট' : 'MUTED'}</span>
-              </div>
-
-              {/* Center play button when paused */}
-              {!isPlaying && (
-                <button
-                  type="button"
-                  onClick={togglePlayPause}
-                  className="absolute inset-0 m-auto w-14 h-14 rounded-full bg-black/65 hover:bg-black/80 border border-white/25 text-white flex items-center justify-center transition cursor-pointer shadow-xl"
-                  aria-label={bn ? 'চালু করুন' : 'Play'}
-                >
-                  <Play className="w-6 h-6 ml-0.5" />
-                </button>
-              )}
-
-              {/* Slim TV Control Bar */}
-              <div className="absolute inset-x-0 bottom-0 px-3 py-2 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={togglePlayPause}
-                  className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white transition cursor-pointer shrink-0"
-                  aria-label={isPlaying ? (bn ? 'থামান' : 'Pause') : bn ? 'চালু করুন' : 'Play'}
-                >
-                  {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleReplay}
-                  className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white transition cursor-pointer shrink-0"
-                  aria-label={bn ? 'আবার চালু করুন' : 'Replay'}
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                </button>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  step={0.5}
-                  value={progress}
-                  onChange={(e) => handleSeek(Number(e.target.value))}
-                  aria-label={bn ? 'ভিডিও টাইমলাইন' : 'Video progress'}
-                  className="flex-1 h-1 accent-emerald-400 cursor-pointer"
-                />
-                <span className="text-[10.5px] font-mono text-slate-200 tabular-nums shrink-0">
-                  {formatTime(currentTime)} / {formatTime(duration)}
-                </span>
-              </div>
-            </>
-          )}
-        </div>
-
-        {/* Details & CTA footer */}
-        {(message || (safeCtaUrl && ctaLabel)) && (
-          <div className="p-4 bg-slate-900 border-t border-slate-800 space-y-3 overflow-y-auto">
+            )}
             {message && (
-              <p className="text-xs sm:text-[13px] text-slate-300 leading-relaxed whitespace-pre-line">
+              <p className="text-xs sm:text-[13px] text-white/80 leading-relaxed whitespace-pre-line">
                 {message}
               </p>
             )}
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              {safeCtaUrl && ctaLabel && (
+            {safeCtaUrl && ctaLabel && (
+              <div className="pt-1">
                 <a
                   href={safeCtaUrl}
                   target="_blank"
@@ -541,15 +387,8 @@ export function EventVideoTvModal({
                   <span>{ctaLabel}</span>
                   <ExternalLink className="w-3.5 h-3.5" />
                 </a>
-              )}
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition cursor-pointer"
-              >
-                {bn ? 'বন্ধ করুন' : 'Close'}
-              </button>
-            </div>
+              </div>
+            )}
           </div>
         )}
       </div>

@@ -1508,7 +1508,7 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
             className={`flex-1 min-w-0 min-h-0 bg-slate-900 safe-area-inset-bottom sm:pb-0 ${
               activeTab === 'chat_audit' || activeTab === 'mail_audit'
                 ? 'flex flex-col p-2.5 sm:p-4 md:p-5 overflow-hidden'
-                : 'overflow-y-auto p-4 sm:p-6'
+                : 'overflow-y-auto p-4 sm:p-6 pb-20 sm:pb-6 scroll-pb-28'
             }`}
           >
             {activeTab === 'overview' && (
