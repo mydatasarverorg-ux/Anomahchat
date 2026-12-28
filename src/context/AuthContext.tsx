@@ -20,6 +20,7 @@ import {
 } from 'firebase/auth';
 import { doc, getDoc, updateDoc, onSnapshot, deleteField } from 'firebase/firestore';
 import { auth, googleProvider, db } from '../firebase/config';
+import { getThemeSystemBarHex, syncNativeSystemBars } from '../utils/nativeTheme';
 import {
   syncUserProfile,
   syncDirectoryEntry,
@@ -512,24 +513,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setThemeState(newTheme);
     localStorage.setItem('anomah_chat_theme', newTheme);
     document.documentElement.setAttribute('data-theme', newTheme);
-    const themeMeta = document.querySelector('meta[name="theme-color"]');
-    if (themeMeta) {
-      themeMeta.setAttribute(
-        'content',
-        newTheme === 'minimal-light' ? '#f8fafc' : newTheme === 'telegram-blue' ? '#0e1621' : '#0b1120'
-      );
-    }
+    syncNativeSystemBars(getThemeSystemBarHex(newTheme), newTheme === 'minimal-light');
   };
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
-    const themeMeta = document.querySelector('meta[name="theme-color"]');
-    if (themeMeta) {
-      themeMeta.setAttribute(
-        'content',
-        theme === 'minimal-light' ? '#f8fafc' : theme === 'telegram-blue' ? '#0e1621' : '#0b1120'
-      );
-    }
+    syncNativeSystemBars(getThemeSystemBarHex(theme), theme === 'minimal-light');
   }, [theme]);
 
   // Clean up any legacy insecure localStorage keys from older builds

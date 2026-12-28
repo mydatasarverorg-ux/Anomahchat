@@ -82,6 +82,8 @@ public class MainActivity extends BridgeActivity {
     private static final int MEDIA_PERMISSIONS_REQUEST_CODE = 1003;
     private static final String PREFS_NAME = "anomah_native_prefs";
     private static final String KEY_ASKED_NOTIF_PERM = "asked_notif_perm";
+    private static final String KEY_LAST_BAR_BG_HEX = "last_bar_bg_hex";
+    private static final String KEY_LAST_BAR_IS_LIGHT = "last_bar_is_light";
     private static final String CHANNEL_MESSAGES_ID = "anomah_messages";
     private static final String CHANNEL_CALLS_ID = "anomah_calls";
     private static final String ALLOWED_RELEASE_PREFIX = "https://github.com/mydatasarverorg-ux/Anomahchat/releases/";
@@ -238,23 +240,16 @@ public class MainActivity extends BridgeActivity {
             Window window = getWindow();
             WindowCompat.setDecorFitsSystemWindows(window, false);
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-                window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
-                window.setStatusBarColor(Color.parseColor("#0b1120"));
-                window.setNavigationBarColor(Color.parseColor("#0b1120"));
-            }
+            // Restore last active app theme color so cold boot matches seamlessly with zero dark flash
+            SharedPreferences themePrefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            String savedBarHex = themePrefs.getString(KEY_LAST_BAR_BG_HEX, "#0f172a");
+            boolean savedBarLight = themePrefs.getBoolean(KEY_LAST_BAR_IS_LIGHT, false);
+            applySystemBarTheme(savedBarHex, savedBarLight, false);
 
-            WindowInsetsControllerCompat insetsController = WindowCompat.getInsetsController(window, window.getDecorView());
-            if (insetsController != null) {
-                insetsController.setAppearanceLightStatusBars(false);
-                insetsController.setAppearanceLightNavigationBars(false);
-            }
-
-            // Apply real system-bar, cutout, and keyboard insets natively for Android 15+ (targetSdk 35) edge-to-edge
+            // Keep all interactive UI strictly inside safe system-bar, cutout, and keyboard insets
+            // while the seamless theme background fills edge-to-edge behind status & gesture bars
             final View contentRoot = findViewById(android.R.id.content);
             if (contentRoot != null) {
-                contentRoot.setBackgroundColor(Color.parseColor("#0b1120"));
                 ViewCompat.setOnApplyWindowInsetsListener(contentRoot, (v, windowInsets) -> {
                     Insets bars = windowInsets.getInsets(
                             WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
@@ -815,11 +810,75 @@ public class MainActivity extends BridgeActivity {
                 webView.addJavascriptInterface(new AndroidUpdaterInterface(), "AndroidUpdater");
                 webView.addJavascriptInterface(new AndroidNotificationInterface(), "AndroidNotifications");
                 webView.addJavascriptInterface(new AndroidDownloaderInterface(), "AndroidDownloader");
+                webView.addJavascriptInterface(new AndroidThemeInterface(), "AndroidTheme");
             }
             handleNotificationIntent(getIntent());
             handleDeepLinkIntent(getIntent());
         } catch (Exception e) {
             e.printStackTrace();
+        }
+    }
+
+    private void applySystemBarTheme(String hexColor, boolean isLight, boolean persist) {
+        String safeHex = (hexColor != null && hexColor.trim().matches("^#[0-9a-fA-F]{6}$"))
+                ? hexColor.trim().toLowerCase()
+                : "#0f172a";
+        int parsedColor;
+        try {
+            parsedColor = Color.parseColor(safeHex);
+        } catch (Exception e) {
+            safeHex = "#0f172a";
+            parsedColor = Color.parseColor(safeHex);
+        }
+
+        Window window = getWindow();
+        if (window != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+                window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
+                window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+                window.setStatusBarColor(Color.TRANSPARENT);
+                window.setNavigationBarColor(Color.TRANSPARENT);
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                try {
+                    window.setNavigationBarContrastEnforced(false);
+                    window.setStatusBarContrastEnforced(false);
+                } catch (Exception ignored) {
+                }
+            }
+            View decorView = window.getDecorView();
+            if (decorView != null) {
+                decorView.setBackgroundColor(parsedColor);
+            }
+            WindowInsetsControllerCompat insetsController = WindowCompat.getInsetsController(window, window.getDecorView());
+            if (insetsController != null) {
+                insetsController.setAppearanceLightStatusBars(isLight);
+                insetsController.setAppearanceLightNavigationBars(isLight);
+            }
+        }
+
+        View contentRoot = findViewById(android.R.id.content);
+        if (contentRoot != null) {
+            contentRoot.setBackgroundColor(parsedColor);
+        }
+
+        if (persist) {
+            try {
+                getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                        .edit()
+                        .putString(KEY_LAST_BAR_BG_HEX, safeHex)
+                        .putBoolean(KEY_LAST_BAR_IS_LIGHT, isLight)
+                        .apply();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private class AndroidThemeInterface {
+        @android.webkit.JavascriptInterface
+        public void setSystemBarTheme(final String hexColor, final boolean isLight) {
+            runOnUiThread(() -> applySystemBarTheme(hexColor, isLight, true));
         }
     }
 

@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { useAuth } from './AuthContext';
+import { getThemeSystemBarHex, syncNativeSystemBars } from '../utils/nativeTheme';
 import { isSuperAdmin } from '../services/adminService';
 import {
   DEFAULT_ABOUT_CONFIG,
@@ -145,24 +146,14 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
 
   // Apply user's selected custom theme and/or personal wallpaper overlay + sync light/dark baseMode
   useEffect(() => {
-    const syncBaseAttribute = (mode: string, metaHex: string) => {
+    const syncBaseAttribute = (mode: string, metaHex: string, isLightOverride?: boolean) => {
       document.documentElement.setAttribute('data-theme', mode);
-      const themeMeta = document.querySelector('meta[name="theme-color"]');
-      if (themeMeta) {
-        themeMeta.setAttribute('content', metaHex);
-      }
+      syncNativeSystemBars(metaHex, isLightOverride);
     };
 
     if (!features.allowThemeSwitching) {
       const forcedTheme = features.defaultTheme || 'deep-slate';
-      syncBaseAttribute(
-        forcedTheme,
-        forcedTheme === 'minimal-light'
-          ? '#f8fafc'
-          : forcedTheme === 'telegram-blue'
-          ? '#0e1621'
-          : '#0b1120'
-      );
+      syncBaseAttribute(forcedTheme, getThemeSystemBarHex(forcedTheme), forcedTheme === 'minimal-light');
       applyCustomChatThemeOverlay(null, null, 0);
       return;
     }
@@ -174,12 +165,10 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
 
     if (found) {
       const targetAttr = found.baseMode === 'light' ? 'minimal-light' : 'deep-slate';
-      syncBaseAttribute(targetAttr, found.panelBg || (found.baseMode === 'light' ? '#f8fafc' : '#0b1120'));
+      const barHex = found.panelBg || getThemeSystemBarHex(targetAttr);
+      syncBaseAttribute(targetAttr, barHex);
     } else {
-      syncBaseAttribute(
-        theme,
-        theme === 'minimal-light' ? '#f8fafc' : theme === 'telegram-blue' ? '#0e1621' : '#0b1120'
-      );
+      syncBaseAttribute(theme, getThemeSystemBarHex(theme), theme === 'minimal-light');
     }
 
     applyCustomChatThemeOverlay(found, {
