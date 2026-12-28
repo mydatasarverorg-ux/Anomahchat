@@ -738,6 +738,9 @@ service cloud.firestore {
         && banner.keys().hasOnly([
           'enabled', 'campaignId', 'mediaType', 'mediaUrl',
           'mediaLayoutMode', 'bannerHeightPx',
+          'mobileMediaLayoutMode', 'mobileBannerHeightPx', 'mobileMediaUrl',
+          'mediaFocalX', 'mediaFocalY', 'mediaZoom',
+          'textAlign', 'overlayOpacity', 'enableVideoPopup',
           'titleEn', 'titleBn', 'messageEn', 'messageBn',
           'accentColor', 'ctaLabelEn', 'ctaLabelBn', 'ctaUrl',
           'placement', 'dismissMode', 'showConfetti', 'startAt', 'endAt'
@@ -746,7 +749,19 @@ service cloud.firestore {
         && banner.campaignId is string && banner.campaignId.size() >= 1 && banner.campaignId.size() <= 64
         && banner.mediaType in ['none', 'image', 'video']
         && (!('mediaLayoutMode' in banner) || banner.mediaLayoutMode in ['compact', 'full_banner'])
-        && (!('bannerHeightPx' in banner) || (banner.bannerHeightPx is number && banner.bannerHeightPx >= 36 && banner.bannerHeightPx <= 260))
+        && (!('bannerHeightPx' in banner) || (banner.bannerHeightPx is number && banner.bannerHeightPx >= 36 && banner.bannerHeightPx <= 360))
+        && (!('mobileMediaLayoutMode' in banner) || banner.mobileMediaLayoutMode in ['compact', 'full_banner'])
+        && (!('mobileBannerHeightPx' in banner) || (banner.mobileBannerHeightPx is number && banner.mobileBannerHeightPx >= 36 && banner.mobileBannerHeightPx <= 280))
+        && (!('mobileMediaUrl' in banner) || (
+          (banner.mediaType == 'video' && isSafeHttpsOrEmpty(banner.mobileMediaUrl, 2000)) ||
+          (banner.mediaType != 'video' && isSafeMediaUrl(banner.mobileMediaUrl))
+        ))
+        && (!('mediaFocalX' in banner) || (banner.mediaFocalX is number && banner.mediaFocalX >= 0 && banner.mediaFocalX <= 100))
+        && (!('mediaFocalY' in banner) || (banner.mediaFocalY is number && banner.mediaFocalY >= 0 && banner.mediaFocalY <= 100))
+        && (!('mediaZoom' in banner) || (banner.mediaZoom is number && banner.mediaZoom >= 1 && banner.mediaZoom <= 3))
+        && (!('textAlign' in banner) || banner.textAlign in ['left', 'center', 'right'])
+        && (!('overlayOpacity' in banner) || (banner.overlayOpacity is number && banner.overlayOpacity >= 0 && banner.overlayOpacity <= 90))
+        && (!('enableVideoPopup' in banner) || banner.enableVideoPopup is bool)
         && (
           (banner.mediaType == 'video' && isSafeHttpsOrEmpty(banner.mediaUrl, 2000)) ||
           (banner.mediaType != 'video' && isSafeMediaUrl(banner.mediaUrl))

@@ -9,6 +9,7 @@ import type {
   EventBannerLayoutMode,
   EventBannerMediaType,
   EventBannerPlacement,
+  EventBannerTextAlign,
   EventUiStudioConfig,
   NavButtonDecoration,
   NavButtonId,
@@ -36,7 +37,16 @@ export const DEFAULT_EVENT_BANNER_CONFIG: EventBannerConfig = {
   mediaType: 'none',
   mediaUrl: '',
   mediaLayoutMode: 'compact',
-  bannerHeightPx: 56,
+  bannerHeightPx: 64,
+  mobileMediaLayoutMode: 'compact',
+  mobileBannerHeightPx: 56,
+  mobileMediaUrl: '',
+  mediaFocalX: 50,
+  mediaFocalY: 50,
+  mediaZoom: 1,
+  textAlign: 'left',
+  overlayOpacity: 55,
+  enableVideoPopup: true,
   titleEn: '',
   titleBn: '',
   messageEn: '',
@@ -121,7 +131,7 @@ export function extractGoogleDriveFileId(rawUrl: string): string | null {
       host === 'drive.usercontent.google.com';
     if (!isDriveHost) return null;
 
-    const filePathMatch = parsed.pathname.match(/\/file\/d\/([a-zA-Z0-9_-]{10,80})/);
+    const filePathMatch = parsed.pathname.match(/\/(?:file\/)?d\/([a-zA-Z0-9_-]{10,80})/);
     if (filePathMatch?.[1]) return filePathMatch[1];
 
     const idParam = parsed.searchParams.get('id');
@@ -134,6 +144,7 @@ export function extractGoogleDriveFileId(rawUrl: string): string | null {
 
 export function normalizeBannerVideoInput(rawUrl: string): {
   directUrl: string;
+  streamCandidates: string[];
   previewUrl: string;
   isGoogleDrive: boolean;
   fileId: string | null;
@@ -141,8 +152,11 @@ export function normalizeBannerVideoInput(rawUrl: string): {
   const trimmed = (rawUrl || '').trim();
   const driveId = extractGoogleDriveFileId(trimmed);
   if (driveId) {
+    const userContentUrl = `https://drive.usercontent.google.com/download?id=${driveId}&export=download&confirm=t`;
+    const classicUcUrl = `https://drive.google.com/uc?export=download&id=${driveId}`;
     return {
-      directUrl: `https://drive.google.com/uc?export=download&id=${driveId}`,
+      directUrl: userContentUrl,
+      streamCandidates: [userContentUrl, classicUcUrl],
       previewUrl: `https://drive.google.com/file/d/${driveId}/preview`,
       isGoogleDrive: true,
       fileId: driveId,
@@ -151,16 +165,40 @@ export function normalizeBannerVideoInput(rawUrl: string): {
   const safeDirect = sanitizeHttpsUrl(trimmed, 2000);
   return {
     directUrl: safeDirect,
+    streamCandidates: safeDirect ? [safeDirect] : [],
     previewUrl: '',
     isGoogleDrive: false,
     fileId: null,
   };
 }
 
-export function sanitizeBannerHeightPx(val: unknown, fallback = 56): number {
+export function sanitizeBannerHeightPx(val: unknown, fallback = 64, maxPx = 360): number {
   const num = typeof val === 'number' ? val : Number(val);
   if (!Number.isFinite(num)) return fallback;
-  return Math.min(260, Math.max(36, Math.round(num)));
+  return Math.min(maxPx, Math.max(36, Math.round(num)));
+}
+
+export function sanitizeFocalPercent(val: unknown, fallback = 50): number {
+  const num = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(100, Math.max(0, Math.round(num)));
+}
+
+export function sanitizeMediaZoom(val: unknown, fallback = 1): number {
+  const num = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(3, Math.max(1, Math.round(num * 100) / 100));
+}
+
+export function sanitizeOverlayOpacity(val: unknown, fallback = 55): number {
+  const num = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(90, Math.max(0, Math.round(num)));
+}
+
+function sanitizeTextAlign(val: unknown): EventBannerTextAlign {
+  if (val === 'center' || val === 'right') return val;
+  return 'left';
 }
 
 function sanitizeMediaLayoutMode(val: unknown): EventBannerLayoutMode {
@@ -275,13 +313,32 @@ export function normalizeEventUiStudioConfig(
       ? rawBanner.campaignId.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64)
       : '';
 
+  const bannerLayoutMode = sanitizeMediaLayoutMode(rawBanner.mediaLayoutMode);
+  const bannerHeightPx = sanitizeBannerHeightPx(rawBanner.bannerHeightPx, 64, 360);
+
   const banner: EventBannerConfig = {
     enabled: Boolean(rawBanner.enabled),
     campaignId: campaignIdRaw || 'default-campaign',
     mediaType,
     mediaUrl: sanitizeBannerMediaUrl(rawBanner.mediaUrl, mediaType),
-    mediaLayoutMode: sanitizeMediaLayoutMode(rawBanner.mediaLayoutMode),
-    bannerHeightPx: sanitizeBannerHeightPx(rawBanner.bannerHeightPx, 56),
+    mediaLayoutMode: bannerLayoutMode,
+    bannerHeightPx,
+    mobileMediaLayoutMode: sanitizeMediaLayoutMode(
+      rawBanner.mobileMediaLayoutMode ?? bannerLayoutMode
+    ),
+    mobileBannerHeightPx: sanitizeBannerHeightPx(
+      rawBanner.mobileBannerHeightPx ?? Math.min(bannerHeightPx, 80),
+      56,
+      280
+    ),
+    mobileMediaUrl: sanitizeBannerMediaUrl(rawBanner.mobileMediaUrl, mediaType),
+    mediaFocalX: sanitizeFocalPercent(rawBanner.mediaFocalX, 50),
+    mediaFocalY: sanitizeFocalPercent(rawBanner.mediaFocalY, 50),
+    mediaZoom: sanitizeMediaZoom(rawBanner.mediaZoom, 1),
+    textAlign: sanitizeTextAlign(rawBanner.textAlign),
+    overlayOpacity: sanitizeOverlayOpacity(rawBanner.overlayOpacity, 55),
+    enableVideoPopup:
+      rawBanner.enableVideoPopup === undefined ? true : Boolean(rawBanner.enableVideoPopup),
     titleEn: typeof rawBanner.titleEn === 'string' ? rawBanner.titleEn.trim().slice(0, 120) : '',
     titleBn: typeof rawBanner.titleBn === 'string' ? rawBanner.titleBn.trim().slice(0, 120) : '',
     messageEn: typeof rawBanner.messageEn === 'string' ? rawBanner.messageEn.trim().slice(0, 400) : '',
@@ -432,6 +489,29 @@ export async function saveEventUiStudioConfig(
       campaignId: normalized.banner.campaignId || 'default-campaign',
       mediaType: normalized.banner.mediaType,
       mediaUrl: normalized.banner.mediaUrl,
+      mediaLayoutMode: sanitizeMediaLayoutMode(normalized.banner.mediaLayoutMode),
+      bannerHeightPx: sanitizeBannerHeightPx(normalized.banner.bannerHeightPx, 64, 360),
+      mobileMediaLayoutMode: sanitizeMediaLayoutMode(
+        normalized.banner.mobileMediaLayoutMode ?? normalized.banner.mediaLayoutMode
+      ),
+      mobileBannerHeightPx: sanitizeBannerHeightPx(
+        normalized.banner.mobileBannerHeightPx ?? 56,
+        56,
+        280
+      ),
+      mobileMediaUrl: sanitizeBannerMediaUrl(
+        normalized.banner.mobileMediaUrl,
+        normalized.banner.mediaType
+      ),
+      mediaFocalX: sanitizeFocalPercent(normalized.banner.mediaFocalX, 50),
+      mediaFocalY: sanitizeFocalPercent(normalized.banner.mediaFocalY, 50),
+      mediaZoom: sanitizeMediaZoom(normalized.banner.mediaZoom, 1),
+      textAlign: sanitizeTextAlign(normalized.banner.textAlign),
+      overlayOpacity: sanitizeOverlayOpacity(normalized.banner.overlayOpacity, 55),
+      enableVideoPopup:
+        normalized.banner.enableVideoPopup === undefined
+          ? true
+          : Boolean(normalized.banner.enableVideoPopup),
       titleEn: normalized.banner.titleEn,
       titleBn: normalized.banner.titleBn,
       messageEn: normalized.banner.messageEn,

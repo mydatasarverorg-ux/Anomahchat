@@ -722,6 +722,7 @@ export interface NavButtonDecoration {
 }
 
 export type EventBannerLayoutMode = 'compact' | 'full_banner';
+export type EventBannerTextAlign = 'left' | 'center' | 'right';
 
 export interface EventBannerConfig {
   enabled: boolean;
@@ -730,6 +731,15 @@ export interface EventBannerConfig {
   mediaUrl: string;
   mediaLayoutMode?: EventBannerLayoutMode;
   bannerHeightPx?: number;
+  mobileMediaLayoutMode?: EventBannerLayoutMode;
+  mobileBannerHeightPx?: number;
+  mobileMediaUrl?: string;
+  mediaFocalX?: number;
+  mediaFocalY?: number;
+  mediaZoom?: number;
+  textAlign?: EventBannerTextAlign;
+  overlayOpacity?: number;
+  enableVideoPopup?: boolean;
   titleEn: string;
   titleBn: string;
   messageEn: string;

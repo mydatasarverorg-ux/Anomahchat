@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
   ArrowDown,
   ArrowUp,
   CalendarClock,
@@ -10,6 +13,8 @@ import {
   Loader2,
   Mail,
   MessageCircle,
+  Monitor,
+  Move,
   PartyPopper,
   QrCode,
   RefreshCw,
@@ -18,8 +23,10 @@ import {
   ScanLine,
   Settings,
   Shield,
+  Smartphone,
   Sparkles,
   Trash2,
+  Tv,
   Type,
   Upload,
   UserCheck,
@@ -38,15 +45,19 @@ import {
   normalizeNavButtonOrder,
   resetEventUiStudioConfig,
   sanitizeBannerHeightPx,
+  sanitizeFocalPercent,
   sanitizeHexColor,
+  sanitizeMediaZoom,
+  sanitizeOverlayOpacity,
   saveEventUiStudioConfig,
 } from '../../services/eventStudioService';
-import { EventBanner, triggerEventConfetti } from '../EventBanner';
+import { EventBanner, EventVideoTvModal, triggerEventConfetti } from '../EventBanner';
 import type {
   DecoratableNavButtonId,
   EventBannerDismissMode,
   EventBannerMediaType,
   EventBannerPlacement,
+  EventBannerTextAlign,
   EventUiStudioConfig,
   NavButtonDecoration,
   NavButtonId,
@@ -97,6 +108,8 @@ export function AdminEventStudioTab({ language }: AdminEventStudioTabProps) {
   const [draft, setDraft] = useState<EventUiStudioConfig>(() => eventUiStudio);
   const [selectedButtonId, setSelectedButtonId] = useState<DecoratableNavButtonId>('mail');
   const [section, setSection] = useState<'banner' | 'buttons' | 'preview'>('banner');
+  const [previewViewport, setPreviewViewport] = useState<'desktop' | 'mobile'>('desktop');
+  const [testTvOpen, setTestTvOpen] = useState(false);
   const [draggedId, setDraggedId] = useState<NavButtonId | null>(null);
   const [dragOverId, setDragOverId] = useState<NavButtonId | null>(null);
 
@@ -313,6 +326,20 @@ export function AdminEventStudioTab({ language }: AdminEventStudioTabProps) {
         text: bn
           ? 'ভিডিও ব্যানারের লিংক অবশ্যই https:// দিয়ে শুরু হতে হবে।'
           : 'Video banner URL must start with https://',
+      });
+      return;
+    }
+
+    if (
+      draft.banner.mediaType === 'video' &&
+      draft.banner.mobileMediaUrl?.trim() &&
+      !/^https:\/\//i.test(draft.banner.mobileMediaUrl.trim())
+    ) {
+      setStatusMsg({
+        type: 'error',
+        text: bn
+          ? 'মোবাইল ভিডিও লিংক অবশ্যই https:// দিয়ে শুরু হতে হবে।'
+          : 'Mobile video URL must start with https://',
       });
       return;
     }
@@ -737,14 +764,128 @@ export function AdminEventStudioTab({ language }: AdminEventStudioTabProps) {
                 );
               })()}
 
-              {/* Banner Height / Size & Full-Width Layout Controls */}
+              {/* Live Inline Design Preview (Desktop / Mobile APK Switcher) */}
+              {(draft.banner.titleEn ||
+                draft.banner.titleBn ||
+                draft.banner.messageEn ||
+                draft.banner.messageBn ||
+                draft.banner.mediaUrl) && (
+                <div className="pt-3 border-t border-slate-800 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-slate-300">
+                      {bn ? 'লাইভ ডিজাইন প্রিভিউ' : 'Live Design Preview'}
+                    </span>
+                    <div className="flex items-center gap-1 bg-slate-950/80 p-1 rounded-xl border border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewViewport('desktop')}
+                        className={`px-2.5 py-1 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer transition ${
+                          previewViewport === 'desktop'
+                            ? 'bg-emerald-600 text-white'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        <Monitor className="w-3 h-3" />
+                        <span>{bn ? 'ডেস্কটপ' : 'Desktop'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewViewport('mobile')}
+                        className={`px-2.5 py-1 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer transition ${
+                          previewViewport === 'mobile'
+                            ? 'bg-emerald-600 text-white'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        <Smartphone className="w-3 h-3" />
+                        <span>{bn ? 'মোবাইল / APK' : 'Mobile / APK'}</span>
+                      </button>
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-slate-950 border border-slate-800 p-3 overflow-hidden flex justify-center">
+                    <div
+                      className={
+                        previewViewport === 'mobile'
+                          ? 'w-full max-w-[360px] rounded-xl overflow-hidden border border-slate-800'
+                          : 'w-full rounded-xl overflow-hidden'
+                      }
+                    >
+                      <EventBanner
+                        placement={draft.banner.placement}
+                        previewBanner={draft.banner}
+                        previewViewport={previewViewport}
+                        isPreview
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Banner Height / Size, Desktop vs Mobile Design & Window Framing Controls */}
               {draft.banner.mediaType !== 'none' && (
-                <div className="pt-3 border-t border-slate-800 space-y-3">
-                  {draft.banner.placement === 'top_strip' && (
-                    <div className="space-y-1.5">
-                      <label className="text-[11px] font-semibold text-slate-300 block">
-                        {bn ? 'ব্যানারের ভিডিও/ছবি দেখানোর ধরন' : 'Top Strip Media Layout'}
-                      </label>
+                <div className="pt-3 border-t border-slate-800 space-y-4">
+                  {/* Video In-App TV Player Option */}
+                  {draft.banner.mediaType === 'video' && (
+                    <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                          <Tv className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                          <span>
+                            {bn
+                              ? 'ট্যাপ করলেই ইন-অ্যাপ টিভি প্লেয়ার (অডিও ছাড়া)'
+                              : 'Tap-to-Open In-App TV Player (Muted)'}
+                          </span>
+                        </div>
+                        <p className="text-[10.5px] text-slate-400 mt-0.5 leading-relaxed">
+                          {bn
+                            ? 'ব্যানারে ভিডিও সবসময় মিউট চলবে। ইউজার চাপ দিলে অ্যাপের ভেতরেই বড় পর্দায় (অডিও ছাড়া) পুরো ভিডিও চলবে।'
+                            : 'Banner loops strictly muted. Tapping opens the full uncropped video muted inside the app.'}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {draft.banner.mediaUrl.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => setTestTvOpen(true)}
+                            className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer transition"
+                          >
+                            <Tv className="w-3 h-3" />
+                            <span>{bn ? 'টেস্ট করুন' : 'Test TV'}</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateBanner(
+                              'enableVideoPopup',
+                              draft.banner.enableVideoPopup === false ? true : false
+                            )
+                          }
+                          className={`relative w-11 h-6 rounded-full transition-colors cursor-pointer shrink-0 ${
+                            draft.banner.enableVideoPopup !== false
+                              ? 'bg-emerald-600'
+                              : 'bg-slate-700'
+                          }`}
+                          aria-pressed={draft.banner.enableVideoPopup !== false}
+                        >
+                          <span
+                            className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-transform ${
+                              draft.banner.enableVideoPopup !== false ? 'left-6' : 'left-1'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Desktop Design Controls */}
+                  <div className="p-3 rounded-xl bg-slate-950/45 border border-slate-800 space-y-3">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                      <Monitor className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>{bn ? 'ডেস্কটপ ডিজাইন' : 'Desktop Design'}</span>
+                    </div>
+
+                    {draft.banner.placement === 'top_strip' && (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         {(
                           [
@@ -752,15 +893,15 @@ export function AdminEventStudioTab({ language }: AdminEventStudioTabProps) {
                               id: 'compact',
                               title: bn ? 'পাশে ছোট (Compact)' : 'Compact Thumbnail',
                               desc: bn
-                                ? 'বাম পাশে ছোট ভিডিও, পাশে লেখা ও বাটন'
+                                ? 'বাম পাশে ছোট ক্লিপ, পাশে লেখা ও বাটন'
                                 : 'Small clip beside title & button',
                             },
                             {
                               id: 'full_banner',
                               title: bn ? 'পুরো ব্যানার জুড়ে (Full-Width)' : 'Full-Width Banner',
                               desc: bn
-                                ? 'পুরো চিকন বার জুড়ে ভিডিও চলবে'
-                                : 'Video/image fills entire top strip',
+                                ? 'পুরো ডিজাইন জুড়ে ভিডিও/ছবি, তার উপর লেখা'
+                                : 'Full-bleed design with overlaid text',
                             },
                           ] as const
                         ).map((mode) => {
@@ -783,58 +924,294 @@ export function AdminEventStudioTab({ language }: AdminEventStudioTabProps) {
                           );
                         })}
                       </div>
-                    </div>
-                  )}
+                    )}
 
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <label className="text-[11px] font-semibold text-slate-300">
-                        {bn ? 'ব্যানারের উচ্চতা / সাইজ' : 'Banner Height / Size'}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-[11px] font-semibold text-slate-300">
+                          {bn ? 'ডেস্কটপ উচ্চতা / সাইজ' : 'Desktop Height / Size'}
+                        </label>
+                        <span className="text-[11px] font-mono font-semibold text-emerald-400">
+                          {sanitizeBannerHeightPx(draft.banner.bannerHeightPx, 64, 360)}px
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          [
+                            { px: 52, label: bn ? 'চিকন (52px)' : 'Slim (52px)' },
+                            { px: 88, label: bn ? 'মাঝারি (88px)' : 'Medium (88px)' },
+                            { px: 140, label: bn ? 'বড় (140px)' : 'Large (140px)' },
+                            { px: 220, label: bn ? 'হিরো (220px)' : 'Hero (220px)' },
+                            { px: 300, label: bn ? 'পুরো ডিজাইন (300px)' : 'Full (300px)' },
+                          ] as const
+                        ).map((preset) => {
+                          const currentPx = sanitizeBannerHeightPx(draft.banner.bannerHeightPx, 64, 360);
+                          const active = currentPx === preset.px;
+                          return (
+                            <button
+                              key={preset.px}
+                              type="button"
+                              onClick={() => updateBanner('bannerHeightPx', preset.px)}
+                              className={`px-2.5 py-1 rounded-lg text-[10.5px] font-medium border transition cursor-pointer ${
+                                active
+                                  ? 'bg-emerald-600 text-white border-emerald-500'
+                                  : 'bg-slate-950/60 text-slate-300 border-slate-700 hover:border-slate-500'
+                              }`}
+                            >
+                              {preset.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <input
+                        type="range"
+                        min={36}
+                        max={360}
+                        step={4}
+                        value={sanitizeBannerHeightPx(draft.banner.bannerHeightPx, 64, 360)}
+                        onChange={(e) =>
+                          updateBanner(
+                            'bannerHeightPx',
+                            sanitizeBannerHeightPx(Number(e.target.value), 64, 360)
+                          )
+                        }
+                        className="w-full accent-emerald-500 cursor-pointer"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Mobile / APK Separate Design Controls */}
+                  <div className="p-3 rounded-xl bg-slate-950/45 border border-slate-800 space-y-3">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                      <Smartphone className="w-3.5 h-3.5 text-sky-400" />
+                      <span>{bn ? 'মোবাইল ও APK ডিজাইন (আলাদা)' : 'Mobile / APK Design (Separate)'}</span>
+                    </div>
+
+                    {draft.banner.placement === 'top_strip' && (
+                      <div className="grid grid-cols-2 gap-2">
+                        {(
+                          [
+                            { id: 'compact', title: bn ? 'মোবাইল: Compact' : 'Mobile: Compact' },
+                            { id: 'full_banner', title: bn ? 'মোবাইল: Full-Width' : 'Mobile: Full-Width' },
+                          ] as const
+                        ).map((mode) => {
+                          const currentMode =
+                            draft.banner.mobileMediaLayoutMode ||
+                            draft.banner.mediaLayoutMode ||
+                            'compact';
+                          const active = currentMode === mode.id;
+                          return (
+                            <button
+                              key={mode.id}
+                              type="button"
+                              onClick={() => updateBanner('mobileMediaLayoutMode', mode.id)}
+                              className={`px-2.5 py-2 rounded-xl border text-[11px] font-semibold transition cursor-pointer ${
+                                active
+                                  ? 'bg-sky-500/15 border-sky-500/50 text-sky-200'
+                                  : 'bg-slate-950/40 border-slate-800 text-slate-300 hover:border-slate-700'
+                              }`}
+                            >
+                              {mode.title}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-[11px] font-semibold text-slate-300">
+                          {bn ? 'মোবাইল / APK উচ্চতা' : 'Mobile / APK Height'}
+                        </label>
+                        <span className="text-[11px] font-mono font-semibold text-sky-400">
+                          {sanitizeBannerHeightPx(draft.banner.mobileBannerHeightPx, 56, 280)}px
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={36}
+                        max={280}
+                        step={4}
+                        value={sanitizeBannerHeightPx(draft.banner.mobileBannerHeightPx, 56, 280)}
+                        onChange={(e) =>
+                          updateBanner(
+                            'mobileBannerHeightPx',
+                            sanitizeBannerHeightPx(Number(e.target.value), 56, 280)
+                          )
+                        }
+                        className="w-full accent-sky-500 cursor-pointer"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[10.5px] font-medium text-slate-400 block">
+                        {bn
+                          ? 'মোবাইল/APK-এর জন্য আলাদা লিংক (ঐচ্ছিক — খালি রাখলে ডেস্কটপেরটাই চলবে)'
+                          : 'Separate Mobile/APK Media URL (optional — defaults to Desktop media)'}
                       </label>
-                      <span className="text-[11px] font-mono font-semibold text-emerald-400">
-                        {sanitizeBannerHeightPx(draft.banner.bannerHeightPx, 56)}px
-                      </span>
+                      <input
+                        type="url"
+                        value={draft.banner.mobileMediaUrl || ''}
+                        onChange={(e) => updateBanner('mobileMediaUrl', e.target.value)}
+                        placeholder="https://... (Optional mobile image, GIF, or Google Drive video)"
+                        className="w-full px-3 py-2 rounded-xl bg-slate-950/60 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Non-Destructive Window / Focal Framing Controls */}
+                  <div className="p-3 rounded-xl bg-slate-950/45 border border-slate-800 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                        <Move className="w-3.5 h-3.5 text-amber-400" />
+                        <span>
+                          {bn
+                            ? 'জানলা ফ্রেমিং (ক্রপ না করে দেখানোর অংশ)'
+                            : 'Window Framing (No-Crop Focal View)'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          updateBanner('mediaFocalX', 50);
+                          updateBanner('mediaFocalY', 50);
+                          updateBanner('mediaZoom', 1);
+                        }}
+                        className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-medium cursor-pointer"
+                      >
+                        {bn ? 'রিসেট' : 'Reset'}
+                      </button>
+                    </div>
+                    <p className="text-[10.5px] text-slate-400 leading-relaxed">
+                      {bn
+                        ? 'মূল ছবি/ভিডিও একদম কাটবে না। নিচের স্লাইডার দিয়ে ডান-বাম, উপর-নিচ ও জুম করে ঠিক যেটুকু অংশ ব্যানারে দেখাতে চান সেট করুন।'
+                        : 'Original file stays untouched. Slide X/Y and Zoom to choose which exact window shows inside the banner frame.'}
+                    </p>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-[10.5px]">
+                          <span className="text-slate-300">{bn ? 'ডান-বাম (X)' : 'Horizontal (X)'}</span>
+                          <span className="font-mono text-amber-300">
+                            {sanitizeFocalPercent(draft.banner.mediaFocalX, 50)}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          step={1}
+                          value={sanitizeFocalPercent(draft.banner.mediaFocalX, 50)}
+                          onChange={(e) =>
+                            updateBanner('mediaFocalX', sanitizeFocalPercent(Number(e.target.value), 50))
+                          }
+                          className="w-full accent-amber-400 cursor-pointer"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-[10.5px]">
+                          <span className="text-slate-300">{bn ? 'উপর-নিচ (Y)' : 'Vertical (Y)'}</span>
+                          <span className="font-mono text-amber-300">
+                            {sanitizeFocalPercent(draft.banner.mediaFocalY, 50)}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          step={1}
+                          value={sanitizeFocalPercent(draft.banner.mediaFocalY, 50)}
+                          onChange={(e) =>
+                            updateBanner('mediaFocalY', sanitizeFocalPercent(Number(e.target.value), 50))
+                          }
+                          className="w-full accent-amber-400 cursor-pointer"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-[10.5px]">
+                          <span className="text-slate-300">{bn ? 'জুম (Zoom)' : 'Zoom'}</span>
+                          <span className="font-mono text-amber-300">
+                            {sanitizeMediaZoom(draft.banner.mediaZoom, 1).toFixed(2)}x
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={1}
+                          max={3}
+                          step={0.05}
+                          value={sanitizeMediaZoom(draft.banner.mediaZoom, 1)}
+                          onChange={(e) =>
+                            updateBanner('mediaZoom', sanitizeMediaZoom(Number(e.target.value), 1))
+                          }
+                          className="w-full accent-amber-400 cursor-pointer"
+                        />
+                      </div>
                     </div>
 
-                    <div className="flex flex-wrap gap-1.5">
-                      {(
-                        [
-                          { px: 48, label: bn ? 'চিকন (48px)' : 'Slim (48px)' },
-                          { px: 76, label: bn ? 'মাঝারি (76px)' : 'Medium (76px)' },
-                          { px: 120, label: bn ? 'বড় (120px)' : 'Large (120px)' },
-                          { px: 180, label: bn ? 'খুব বড় (180px)' : 'Tall (180px)' },
-                        ] as const
-                      ).map((preset) => {
-                        const currentPx = sanitizeBannerHeightPx(draft.banner.bannerHeightPx, 56);
-                        const active = currentPx === preset.px;
-                        return (
-                          <button
-                            key={preset.px}
-                            type="button"
-                            onClick={() => updateBanner('bannerHeightPx', preset.px)}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition cursor-pointer ${
-                              active
-                                ? 'bg-emerald-600 text-white border-emerald-500'
-                                : 'bg-slate-950/60 text-slate-300 border-slate-700 hover:border-slate-500'
-                            }`}
-                          >
-                            {preset.label}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    {/* Text Alignment & Backdrop Overlay Darkness for Full-Width Top Strip */}
+                    {draft.banner.placement === 'top_strip' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-800">
+                        <div className="space-y-1.5">
+                          <label className="text-[10.5px] font-medium text-slate-300 block">
+                            {bn ? 'লেখার অবস্থান (Full-Width)' : 'Text Alignment (Full-Width)'}
+                          </label>
+                          <div className="flex gap-1.5">
+                            {(
+                              [
+                                { id: 'left', icon: AlignLeft, label: bn ? 'বাম' : 'Left' },
+                                { id: 'center', icon: AlignCenter, label: bn ? 'মাঝ' : 'Center' },
+                                { id: 'right', icon: AlignRight, label: bn ? 'ডান' : 'Right' },
+                              ] as Array<{ id: EventBannerTextAlign; icon: typeof AlignLeft; label: string }>
+                            ).map((a) => {
+                              const Icon = a.icon;
+                              const active = (draft.banner.textAlign || 'left') === a.id;
+                              return (
+                                <button
+                                  key={a.id}
+                                  type="button"
+                                  onClick={() => updateBanner('textAlign', a.id)}
+                                  className={`flex-1 py-1.5 rounded-lg border text-[10.5px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition ${
+                                    active
+                                      ? 'bg-emerald-600 text-white border-emerald-500'
+                                      : 'bg-slate-950/60 text-slate-300 border-slate-700 hover:border-slate-500'
+                                  }`}
+                                >
+                                  <Icon className="w-3 h-3" />
+                                  <span>{a.label}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
 
-                    <input
-                      type="range"
-                      min={36}
-                      max={240}
-                      step={4}
-                      value={sanitizeBannerHeightPx(draft.banner.bannerHeightPx, 56)}
-                      onChange={(e) =>
-                        updateBanner('bannerHeightPx', sanitizeBannerHeightPx(Number(e.target.value), 56))
-                      }
-                      className="w-full accent-emerald-500 cursor-pointer"
-                    />
+                        <div className="space-y-1.5">
+                          <div className="flex justify-between text-[10.5px]">
+                            <span className="text-slate-300">
+                              {bn ? 'লেখার পেছনের ছায়া' : 'Overlay Darkness'}
+                            </span>
+                            <span className="font-mono text-slate-200">
+                              {sanitizeOverlayOpacity(draft.banner.overlayOpacity, 55)}%
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0}
+                            max={90}
+                            step={5}
+                            value={sanitizeOverlayOpacity(draft.banner.overlayOpacity, 55)}
+                            onChange={(e) =>
+                              updateBanner(
+                                'overlayOpacity',
+                                sanitizeOverlayOpacity(Number(e.target.value), 55)
+                              )
+                            }
+                            className="w-full accent-emerald-500 cursor-pointer"
+                          />
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -1546,9 +1923,37 @@ export function AdminEventStudioTab({ language }: AdminEventStudioTabProps) {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           {/* Banner Preview */}
           <div className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
-            <h3 className="text-sm font-semibold text-white">
-              {bn ? 'ইভেন্ট ব্যানার প্রিভিউ' : 'Event Banner Preview'}
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-white">
+                {bn ? 'ইভেন্ট ব্যানার প্রিভিউ' : 'Event Banner Preview'}
+              </h3>
+              <div className="flex items-center gap-1 bg-slate-950/80 p-1 rounded-xl border border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setPreviewViewport('desktop')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition ${
+                    previewViewport === 'desktop'
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Monitor className="w-3.5 h-3.5" />
+                  <span>{bn ? 'ডেস্কটপ' : 'Desktop'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewViewport('mobile')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition ${
+                    previewViewport === 'mobile'
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Smartphone className="w-3.5 h-3.5" />
+                  <span>{bn ? 'মোবাইল / APK' : 'Mobile / APK'}</span>
+                </button>
+              </div>
+            </div>
             <div className="rounded-2xl bg-slate-950 border border-slate-800 overflow-hidden min-h-[160px] flex items-center justify-center p-4">
               {!draft.banner.titleEn &&
               !draft.banner.titleBn &&
@@ -1565,6 +1970,7 @@ export function AdminEventStudioTab({ language }: AdminEventStudioTabProps) {
                   <EventBanner
                     placement="sidebar_top"
                     previewBanner={draft.banner}
+                    previewViewport={previewViewport}
                     isPreview
                   />
                 </div>
@@ -1572,13 +1978,21 @@ export function AdminEventStudioTab({ language }: AdminEventStudioTabProps) {
                 <EventBanner
                   placement="popup_modal"
                   previewBanner={draft.banner}
+                  previewViewport={previewViewport}
                   isPreview
                 />
               ) : (
-                <div className="w-full">
+                <div
+                  className={
+                    previewViewport === 'mobile'
+                      ? 'w-full max-w-[360px] rounded-xl overflow-hidden border border-slate-800'
+                      : 'w-full'
+                  }
+                >
                   <EventBanner
                     placement="top_strip"
                     previewBanner={draft.banner}
+                    previewViewport={previewViewport}
                     isPreview
                   />
                 </div>
@@ -1690,6 +2104,25 @@ export function AdminEventStudioTab({ language }: AdminEventStudioTabProps) {
           </div>
         </div>
       )}
+      <EventVideoTvModal
+        open={testTvOpen}
+        onClose={() => setTestTvOpen(false)}
+        rawVideoUrl={
+          previewViewport === 'mobile' && draft.banner.mobileMediaUrl?.trim()
+            ? draft.banner.mobileMediaUrl
+            : draft.banner.mediaUrl
+        }
+        title={bn ? draft.banner.titleBn || draft.banner.titleEn : draft.banner.titleEn || draft.banner.titleBn}
+        message={
+          bn ? draft.banner.messageBn || draft.banner.messageEn : draft.banner.messageEn || draft.banner.messageBn
+        }
+        accentColor={draft.banner.accentColor}
+        ctaLabel={
+          bn ? draft.banner.ctaLabelBn || draft.banner.ctaLabelEn : draft.banner.ctaLabelEn || draft.banner.ctaLabelBn
+        }
+        ctaUrl={draft.banner.ctaUrl}
+        language={language}
+      />
     </div>
   );
 }
