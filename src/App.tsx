@@ -8,6 +8,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import { PlatformProvider, usePlatform } from './context/PlatformContext';
 import { LoginScreen } from './components/LoginScreen';
+import { MagicLinkApprovalModal } from './components/MagicLinkApprovalModal';
 import { Sidebar } from './components/Sidebar';
 import { DesktopNavRail } from './components/DesktopNavRail';
 import { MailWorkspace } from './components/MailWorkspace';
@@ -2455,6 +2456,8 @@ function MainContent() {
           }}
         />
       )}
+      {/* Browser Approval Overlay for APK Magic-Link Sign-In */}
+      <MagicLinkApprovalModal />
     </>
   );
 }

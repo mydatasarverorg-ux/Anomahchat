@@ -153,10 +153,11 @@ export function normalizeBannerVideoInput(rawUrl: string): {
   const driveId = extractGoogleDriveFileId(trimmed);
   if (driveId) {
     const userContentUrl = `https://drive.usercontent.google.com/download?id=${driveId}&export=download&confirm=t`;
+    const confirmUcUrl = `https://drive.google.com/uc?export=download&id=${driveId}&confirm=t`;
     const classicUcUrl = `https://drive.google.com/uc?export=download&id=${driveId}`;
     return {
       directUrl: userContentUrl,
-      streamCandidates: [userContentUrl, classicUcUrl],
+      streamCandidates: [userContentUrl, confirmUcUrl, classicUcUrl],
       previewUrl: `https://drive.google.com/file/d/${driveId}/preview`,
       isGoogleDrive: true,
       fileId: driveId,

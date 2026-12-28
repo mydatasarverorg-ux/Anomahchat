@@ -119,9 +119,14 @@ export async function syncUserProfile(user: {
   const path = `users/${user.uid}`;
   try {
     const userRef = doc(db, 'users', user.uid);
+    // Do not let a slow bans lookup block login indefinitely; live listener enforces bans continuously
+    const banReadPromise = Promise.race([
+      getDoc(doc(db, 'bans', user.uid)).catch(() => null),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000)),
+    ]);
     const [existingSnap, banSnap] = await Promise.all([
       getDoc(userRef),
-      getDoc(doc(db, 'bans', user.uid)).catch(() => null),
+      banReadPromise,
     ]);
     const activeBanData = banSnap?.exists()
       ? (banSnap.data() as {
@@ -177,7 +182,6 @@ export async function syncUserProfile(user: {
       if ('secretPin' in rawExisting) updated.secretPin = deleteField();
       if ('pinFailedAttempts' in rawExisting) updated.pinFailedAttempts = deleteField();
       if ('pinLockedUntil' in rawExisting) updated.pinLockedUntil = deleteField();
-      await updateDoc(userRef, updated);
 
       const merged = {
         ...data,
@@ -193,25 +197,34 @@ export async function syncUserProfile(user: {
             }
           : {}),
       } as UserProfile;
-      const resolvedPhoneHash =
-        merged.discoverableByPhone === true && merged.phoneNumber
-          ? await hashPhoneForDirectory(merged.phoneNumber)
-          : null;
-      await syncDirectoryEntry(
-        user.uid,
-        toDirectoryPayload({
-          userId: user.uid,
-          displayName: merged.displayName,
-          photoURL: merged.photoURL,
-          about: merged.about,
-          username: merged.username,
-          phoneLookupHash: resolvedPhoneHash,
-          status: merged.status || 'active',
-          isOnline: Boolean(updated.isOnline),
-          lastSeen: nowIso,
-          isBanned: merged.isBanned,
-        })
-      );
+
+      // Perform non-critical presence/directory writes in the background so slow network acks never cause profile-sync-timeout
+      void updateDoc(userRef, updated).catch((err) => {
+        console.warn('Background profile update notice:', err);
+      });
+      void (async () => {
+        const resolvedPhoneHash =
+          merged.discoverableByPhone === true && merged.phoneNumber
+            ? await hashPhoneForDirectory(merged.phoneNumber)
+            : null;
+        await syncDirectoryEntry(
+          user.uid,
+          toDirectoryPayload({
+            userId: user.uid,
+            displayName: merged.displayName,
+            photoURL: merged.photoURL,
+            about: merged.about,
+            username: merged.username,
+            phoneLookupHash: resolvedPhoneHash,
+            status: merged.status || 'active',
+            isOnline: Boolean(updated.isOnline),
+            lastSeen: nowIso,
+            isBanned: merged.isBanned,
+          })
+        );
+      })().catch((err) => {
+        console.warn('Background directory sync notice:', err);
+      });
       if (merged.phoneNumber && !merged.isBanned && merged.status !== 'deleted') {
         ensureExistingUserPhoneInRegistry(user.uid, merged.phoneNumber, merged.isBanned).catch(() => {});
       }
@@ -257,13 +270,13 @@ export async function syncUserProfile(user: {
         createdAt: nowIso,
       };
       await setDoc(userRef, newProfile);
-      await syncDirectoryEntry(
+      void syncDirectoryEntry(
         user.uid,
         toDirectoryPayload({
           ...newProfile,
           phoneLookupHash: null,
         })
-      );
+      ).catch(() => {});
       return newProfile;
     }
   } catch (error) {

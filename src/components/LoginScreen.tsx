@@ -44,6 +44,8 @@ export function LoginScreen() {
     completeMagicSignInLink,
     dismissMagicLinkPrompt,
     pendingMagicLinkPrompt,
+    apkMagicLinkWaiting,
+    cancelApkMagicLinkWait,
     publicAuthFlags,
     sendPasswordReset,
     loading,
@@ -95,6 +97,13 @@ export function LoginScreen() {
   const passwordInputRef = useRef<HTMLInputElement>(null);
 
   const [showAdminFallbackLogin, setShowAdminFallbackLogin] = useState(false);
+
+  useEffect(() => {
+    if (apkMagicLinkWaiting) {
+      setAuthMode('email-signin');
+      setMagicLinkMode(true);
+    }
+  }, [apkMagicLinkWaiting]);
 
   useModalHistory(showForgotModal, () => setShowForgotModal(false));
 
@@ -669,7 +678,11 @@ export function LoginScreen() {
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-300 leading-relaxed">
-                  {magicLinkSentTo
+                  {apkMagicLinkWaiting
+                    ? language === 'bn'
+                      ? 'ইমেইলের লিংকে ট্যাপ করে ব্রাউজারে "অ্যাপে লগইন অনুমোদন করুন" চাপুন—সাথে সাথে এখানে স্বয়ংক্রিয়ভাবে লগইন হয়ে যাবে।'
+                      : 'Open the email link and tap "Approve Login in App" in your browser—this app will sign in automatically.'
+                    : magicLinkSentTo
                     ? language === 'bn'
                       ? `${magicLinkSentTo} ইনবক্সে পাঠানো লিংকে ট্যাপ করলেই লগইন হবে (না পেলে Spam দেখুন)।`
                       : `Tap the one-click link sent to ${magicLinkSentTo} (check Spam if needed).`
@@ -677,6 +690,23 @@ export function LoginScreen() {
                     ? 'আপনার ইমেইলে একটি সুরক্ষিত ওয়ান-টাইম লগইন লিংক পাঠানো হবে।'
                     : 'We will email you a secure one-time sign-in link—no password needed.'}
                 </p>
+                {apkMagicLinkWaiting && (
+                  <div className="pt-1.5 flex items-center justify-between gap-2 text-[11px]">
+                    <span className="inline-flex items-center gap-1.5 text-emerald-300 font-medium">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                      <span>
+                        {language === 'bn' ? 'অনুমোদনের অপেক্ষায়...' : 'Waiting for approval...'}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void cancelApkMagicLinkWait()}
+                      className="text-slate-400 hover:text-white underline cursor-pointer shrink-0"
+                    >
+                      {language === 'bn' ? 'বাতিল করুন' : 'Cancel'}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 

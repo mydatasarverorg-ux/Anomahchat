@@ -2015,6 +2015,54 @@ service cloud.firestore {
       }
     }
 
+    // 8F. Short-lived Zero-PII APK Magic Link Browser-Approval Relays
+    function isValidRelayId(relayId) {
+      return relayId is string
+        && relayId.size() >= 32
+        && relayId.size() <= 64
+        && relayId.matches('^[a-f0-9]{32,64}$');
+    }
+
+    function isValidMagicLinkRelayCreate(data, relayId) {
+      return data.keys().hasAll(['relayId', 'status', 'magicLinkUrl', 'createdAtMs', 'expiresAtMs'])
+        && data.keys().hasOnly(['relayId', 'status', 'magicLinkUrl', 'createdAtMs', 'expiresAtMs'])
+        && data.relayId is string && data.relayId == relayId
+        && data.status == 'pending'
+        && data.magicLinkUrl is string && data.magicLinkUrl == ''
+        && data.createdAtMs is number
+        && data.expiresAtMs is number
+        && data.expiresAtMs > data.createdAtMs
+        && data.expiresAtMs <= data.createdAtMs + 900000
+        && data.expiresAtMs >= request.time.toMillis()
+        && data.expiresAtMs <= request.time.toMillis() + 900000;
+    }
+
+    function isValidMagicLinkRelayApprove(data, prev, relayId) {
+      return data.keys().hasAll(['relayId', 'status', 'magicLinkUrl', 'createdAtMs', 'expiresAtMs', 'approvedAtMs'])
+        && data.keys().hasOnly(['relayId', 'status', 'magicLinkUrl', 'createdAtMs', 'expiresAtMs', 'approvedAtMs'])
+        && data.relayId is string && data.relayId == prev.relayId && data.relayId == relayId
+        && data.createdAtMs == prev.createdAtMs
+        && data.expiresAtMs == prev.expiresAtMs
+        && prev.status == 'pending'
+        && prev.expiresAtMs > request.time.toMillis()
+        && data.status == 'approved'
+        && data.magicLinkUrl is string
+        && data.magicLinkUrl.size() >= 20
+        && data.magicLinkUrl.size() <= 1800
+        && data.magicLinkUrl.matches('^https://.*oobCode=.*')
+        && data.approvedAtMs is number;
+    }
+
+    match /magic_link_relays/{relayId} {
+      allow list: if false;
+      allow get: if isValidRelayId(relayId);
+      allow create: if isValidRelayId(relayId) && isValidMagicLinkRelayCreate(incoming(), relayId);
+      allow update: if isValidRelayId(relayId)
+        && isValidMagicLinkRelayApprove(incoming(), existing(), relayId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'magicLinkUrl', 'approvedAtMs']);
+      allow delete: if isValidRelayId(relayId);
+    }
+
     // 9. Connection verification probe
     match /test/{docId} {
       allow get: if isValidId(docId);

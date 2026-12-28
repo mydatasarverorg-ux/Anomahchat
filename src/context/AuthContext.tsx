@@ -79,6 +79,17 @@ import {
   DEFAULT_PLATFORM_FEATURE_CONFIG,
   normalizePlatformFeatureConfig,
 } from '../services/platformConfigService';
+import {
+  approveMagicLinkRelay,
+  clearPendingRelayIdLocal,
+  createMagicLinkRelay,
+  deleteMagicLinkRelay,
+  extractRelayIdFromUrl,
+  generateMagicLinkRelayId,
+  getPendingRelayIdLocal,
+  savePendingRelayIdLocal,
+  subscribeToMagicLinkRelay,
+} from '../services/magicLinkRelayService';
 import type {
   AdminSecuritySettings,
   AppSecuritySettings,
@@ -119,7 +130,7 @@ function cleanMagicLinkUrlParams(): void {
   if (typeof window === 'undefined') return;
   try {
     const url = new URL(window.location.href);
-    const keysToRemove = ['apiKey', 'mode', 'oobCode', 'continueUrl', 'lang'];
+    const keysToRemove = ['apiKey', 'mode', 'oobCode', 'continueUrl', 'lang', 'relayId', 'apk'];
     let changed = false;
     for (const k of keysToRemove) {
       if (url.searchParams.has(k)) {
@@ -326,6 +337,11 @@ interface AuthContextType {
   completeMagicSignInLink: (overrideEmail?: string) => Promise<void>;
   dismissMagicLinkPrompt: () => void;
   pendingMagicLinkPrompt: boolean;
+  apkMagicLinkWaiting: boolean;
+  cancelApkMagicLinkWait: () => Promise<void>;
+  pendingBrowserApproval: { relayId: string; magicLinkUrl: string } | null;
+  approveBrowserMagicLinkRelay: () => Promise<'ok' | 'expired' | 'already_used' | 'not_found' | 'invalid'>;
+  dismissBrowserMagicLinkApproval: () => void;
   publicAuthFlags: PublicAuthFlags;
   globalSecuritySettings: AppSecuritySettings;
   sendPasswordReset: (email: string) => Promise<void>;
@@ -398,6 +414,57 @@ function isPinSessionUnlocked(uid: string): boolean {
   }
 }
 
+const CACHED_PROFILE_PREFIX = 'anomah_cached_profile_';
+
+function saveCachedUserProfile(profile: UserProfile | null | undefined) {
+  if (!profile?.userId) return;
+  if (profile.isBanned) {
+    clearCachedUserProfile(profile.userId);
+    return;
+  }
+  const delStatus = checkAccountDeletionStatus(profile);
+  if (delStatus.isScheduled && delStatus.isExpired) {
+    clearCachedUserProfile(profile.userId);
+    return;
+  }
+  try {
+    localStorage.setItem(`${CACHED_PROFILE_PREFIX}${profile.userId}`, JSON.stringify(profile));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function getCachedUserProfile(uid: string): UserProfile | null {
+  if (!uid) return null;
+  try {
+    const raw = localStorage.getItem(`${CACHED_PROFILE_PREFIX}${uid}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as UserProfile;
+    if (!parsed || parsed.userId !== uid) return null;
+    if (parsed.isBanned) {
+      clearCachedUserProfile(uid);
+      return null;
+    }
+    const delStatus = checkAccountDeletionStatus(parsed);
+    if (delStatus.isScheduled && delStatus.isExpired) {
+      clearCachedUserProfile(uid);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function clearCachedUserProfile(uid?: string | null) {
+  if (!uid) return;
+  try {
+    localStorage.removeItem(`${CACHED_PROFILE_PREFIX}${uid}`);
+  } catch {
+    // ignore
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
@@ -416,6 +483,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [publicAuthFlags, setPublicAuthFlags] =
     useState<PublicAuthFlags>(DEFAULT_PUBLIC_AUTH_FLAGS);
   const [pendingMagicLinkPrompt, setPendingMagicLinkPrompt] = useState(false);
+  const [activeMagicRelayId, setActiveMagicRelayId] = useState<string | null>(() =>
+    isNativeApkApp() ? getPendingRelayIdLocal() : null
+  );
+  const [pendingBrowserApproval, setPendingBrowserApproval] = useState<{
+    relayId: string;
+    magicLinkUrl: string;
+  } | null>(null);
   const [adminSecuritySettings, setAdminSecuritySettings] =
     useState<AdminSecuritySettings>(DEFAULT_ADMIN_SECURITY_SETTINGS);
 
@@ -432,7 +506,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const syncUserProfileWithTimeout = (
     input: Parameters<typeof syncUserProfile>[0],
-    timeoutMs = 15000
+    timeoutMs = 20000
   ): ReturnType<typeof syncUserProfile> => {
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -581,6 +655,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             markPinSessionUnlocked(fresh.userId || user.userId);
             setIsAppLocked(false);
           }
+          saveCachedUserProfile({ ...fresh, userId: fresh.userId || user.userId });
           setUser((prev) => {
             if (!prev) return fresh;
             if (
@@ -808,11 +883,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   useEffect(() => {
+    const hydrateFromOfflineCache = (uid: string): boolean => {
+      const cached = getCachedUserProfile(uid);
+      if (!cached) return false;
+      if (!verifyDeletionStatus(cached)) {
+        clearCachedUserProfile(uid);
+        return false;
+      }
+      if (cached.hasAppLockPin && !isPinSessionUnlocked(cached.userId)) {
+        setIsAppLocked(true);
+      } else {
+        setIsAppLocked(false);
+      }
+      setAuthError(null);
+      setSessionSyncError(null);
+      setUser(cached);
+      return true;
+    };
+
     const unsubscribe = onAuthStateChanged(auth, async (current) => {
       setFirebaseUser(current);
       if (current) {
         if (explicitAuthInProgressRef.current) {
           return;
+        }
+        // Instant hydration from verified local cache (offline or online) while cloud sync runs
+        const hydratedFromCache = hydrateFromOfflineCache(current.uid);
+        if (hydratedFromCache) {
+          setInitializing(false);
+          setLoading(false);
+        }
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          if (hydratedFromCache) {
+            return;
+          }
         }
         try {
           const profile = await syncUserProfileWithTimeout({
@@ -833,6 +937,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                   : 'Access from this device category has been restricted by an administrator.'
               );
               clearPinSessionUnlocked(profile.userId);
+              clearCachedUserProfile(profile.userId);
               await signOut(auth);
               setUser(null);
               setIsAppLocked(false);
@@ -858,6 +963,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             } else {
               setIsAppLocked(false);
             }
+            saveCachedUserProfile(profile);
             setUser(profile);
             if (
               publicAuthFlagsRef.current.allowQuickTapSavedAccounts !== false &&
@@ -877,6 +983,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               });
             }
           } else {
+            clearCachedUserProfile(profile.userId);
             if (!profile.isBanned && profile.phoneNumber) {
               await releasePhoneSlot(profile.userId, profile.phoneNumber).catch(() => {});
             }
@@ -886,13 +993,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setIsAppLocked(false);
           }
         } catch (err) {
-          console.error('Failed to sync profile on state change:', err);
-          const lang = getActiveLanguage();
-          setAuthError(
-            lang === 'bn'
-              ? 'ক্লাউড প্রোফাইল লোড করতে সমস্যা হয়েছে। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।'
-              : 'Failed to load your cloud profile. Please check your connection and try again.'
-          );
+          const isTimeout =
+            err instanceof Error && err.message.toLowerCase().includes('profile-sync-timeout');
+          // Fall back cleanly to cached profile when offline or slow cloud sync fails
+          if (hydrateFromOfflineCache(current.uid)) {
+            console.warn(
+              isTimeout
+                ? 'Background profile sync timed out; keeping cached session active.'
+                : 'Background profile sync delayed; keeping cached session active.'
+            );
+          } else {
+            console.error('Failed to sync profile on state change:', err);
+            const lang = getActiveLanguage();
+            setAuthError(
+              lang === 'bn'
+                ? 'ক্লাউড প্রোফাইল লোড করতে সমস্যা হয়েছে। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।'
+                : 'Failed to load your cloud profile. Please check your connection and try again.'
+            );
+          }
         }
       } else {
         setUser(null);
@@ -909,6 +1027,63 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       unsubscribe();
     };
   }, []);
+
+  // Automatically re-sync profile & device session once connectivity returns
+  useEffect(() => {
+    const handleOnline = async () => {
+      const current = auth.currentUser;
+      if (!current || explicitAuthInProgressRef.current || signingOutRef.current) return;
+      try {
+        const profile = await syncUserProfileWithTimeout({
+          uid: current.uid,
+          displayName: current.displayName,
+          email: current.email,
+          photoURL: current.photoURL,
+        });
+        if (!verifyDeletionStatus(profile)) {
+          clearCachedUserProfile(profile.userId);
+          if (!profile.isBanned && profile.phoneNumber) {
+            await releasePhoneSlot(profile.userId, profile.phoneNumber).catch(() => {});
+          }
+          await finalizeExpiredAccountDeletion(profile).catch(() => {});
+          await markDeviceSessionLoggedOut(profile.userId, currentDeviceId).catch(() => {});
+          await signOut(auth);
+          setUser(null);
+          setIsAppLocked(false);
+          return;
+        }
+        const devSess = await registerOrSyncDeviceSession(profile);
+        if (devSess?.status === 'logged_out') {
+          wasSessionActiveRef.current = false;
+          setCurrentDeviceSession(null);
+          clearPinSessionUnlocked(profile.userId);
+          clearCachedUserProfile(profile.userId);
+          const lang = getActiveLanguage();
+          setAuthError(
+            lang === 'bn'
+              ? 'অ্যাডমিন থেকে এই ডিভাইস ক্যাটাগরির অনুমতি বন্ধ (লিমিট ০) করা হয়েছে।'
+              : 'Access from this device category has been restricted by an administrator.'
+          );
+          await signOut(auth);
+          setUser(null);
+          setIsAppLocked(false);
+          return;
+        }
+        if (devSess) {
+          wasSessionActiveRef.current = devSess.status === 'active';
+          setCurrentDeviceSession(devSess);
+          setSessionSyncError(null);
+        }
+        saveCachedUserProfile(profile);
+        setAuthError(null);
+        setUser(profile);
+      } catch {
+        // Keep current cached session silently until next successful sync
+      }
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [currentDeviceId]);
 
   const signInWithGoogle = async () => {
     // Check live-synced flags synchronously to preserve the WebView user-gesture needed for onCreateWindow popup
@@ -1252,14 +1427,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     try {
+      let continueUrl = buildMagicLinkActionUrl();
+      let createdRelayId: string | null = null;
+      if (isNativeApkApp()) {
+        const relayId = generateMagicLinkRelayId();
+        try {
+          await createMagicLinkRelay(relayId);
+          createdRelayId = relayId;
+          const u = new URL(continueUrl);
+          u.searchParams.set('relayId', relayId);
+          u.searchParams.set('apk', '1');
+          continueUrl = u.toString();
+        } catch (relayErr) {
+          console.warn('Relay setup fallback (continuing direct magic link):', relayErr);
+        }
+      }
+
       await sendSignInLinkToEmail(auth, cleanEmail, {
-        url: buildMagicLinkActionUrl(),
+        url: continueUrl,
         handleCodeInApp: true,
       });
       try {
         localStorage.setItem(MAGIC_LINK_EMAIL_KEY, cleanEmail);
       } catch {
         // ignore storage limits; cross-device prompt handles missing local email
+      }
+      if (createdRelayId) {
+        savePendingRelayIdLocal(createdRelayId);
+        setActiveMagicRelayId(createdRelayId);
       }
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code || '';
@@ -1464,6 +1659,64 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     cleanMagicLinkUrlParams();
   };
 
+  const cancelApkMagicLinkWait = async () => {
+    const id = activeMagicRelayId || getPendingRelayIdLocal();
+    setActiveMagicRelayId(null);
+    clearPendingRelayIdLocal();
+    if (id) {
+      await deleteMagicLinkRelay(id);
+    }
+  };
+
+  const approveBrowserMagicLinkRelay = async () => {
+    if (!pendingBrowserApproval) return 'invalid' as const;
+    return approveMagicLinkRelay(
+      pendingBrowserApproval.relayId,
+      pendingBrowserApproval.magicLinkUrl
+    );
+  };
+
+  const dismissBrowserMagicLinkApproval = () => {
+    setPendingBrowserApproval(null);
+    cleanMagicLinkUrlParams();
+  };
+
+  // APK listener: auto-completes magic-link login the moment user taps Approve in browser
+  useEffect(() => {
+    if (!isNativeApkApp() || !activeMagicRelayId) return;
+    let handled = false;
+    const unsubscribe = subscribeToMagicLinkRelay(activeMagicRelayId, {
+      onApproved: (approvedMagicLinkUrl) => {
+        if (handled) return;
+        handled = true;
+        const relayIdToClean = activeMagicRelayId;
+        setActiveMagicRelayId(null);
+        clearPendingRelayIdLocal();
+        void deleteMagicLinkRelay(relayIdToClean);
+        void completeMagicSignInLink(undefined, approvedMagicLinkUrl);
+      },
+      onExpired: () => {
+        if (handled) return;
+        handled = true;
+        const relayIdToClean = activeMagicRelayId;
+        setActiveMagicRelayId(null);
+        clearPendingRelayIdLocal();
+        void deleteMagicLinkRelay(relayIdToClean);
+      },
+    });
+    return () => unsubscribe();
+  }, [activeMagicRelayId]);
+
+  // Clear relay listener if user signs in via another method
+  useEffect(() => {
+    if (user && activeMagicRelayId) {
+      const idToClean = activeMagicRelayId;
+      setActiveMagicRelayId(null);
+      clearPendingRelayIdLocal();
+      void deleteMagicLinkRelay(idToClean);
+    }
+  }, [user, activeMagicRelayId]);
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const win = window as unknown as { __pendingMagicLinkUrl?: string };
@@ -1474,7 +1727,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       if (isSignInWithEmailLink(auth, initialLink)) {
         magicLinkCheckedRef.current = true;
-        void completeMagicSignInLink(undefined, initialLink);
+        const relayId = extractRelayIdFromUrl(initialLink);
+        if (!isNativeApkApp() && relayId) {
+          // Do NOT consume the one-time oobCode inside the browser; show Approve APK screen instead
+          setPendingBrowserApproval({ relayId, magicLinkUrl: initialLink });
+        } else {
+          void completeMagicSignInLink(undefined, initialLink);
+        }
       }
     }
 
@@ -1482,6 +1741,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const incomingUrl = e.detail?.url;
       if (incomingUrl && isSignInWithEmailLink(auth, incomingUrl)) {
         magicLinkCheckedRef.current = true;
+        if (isNativeApkApp()) {
+          const relayId = activeMagicRelayId || getPendingRelayIdLocal();
+          if (relayId) {
+            setActiveMagicRelayId(null);
+            clearPendingRelayIdLocal();
+            void deleteMagicLinkRelay(relayId);
+          }
+        }
         void completeMagicSignInLink(undefined, incomingUrl);
       }
     };
@@ -1607,6 +1874,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       if (user) {
         clearPinSessionUnlocked(user.userId);
+        clearCachedUserProfile(user.userId);
         // Never let slow/offline Firestore cleanup block signing out and switching accounts
         await Promise.race([
           Promise.allSettled([
@@ -1615,6 +1883,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           ]),
           new Promise<void>((resolve) => setTimeout(resolve, 2500)),
         ]);
+      } else if (firebaseUser?.uid) {
+        clearCachedUserProfile(firebaseUser.uid);
       }
     } finally {
       await signOut(auth).catch(() => {});
@@ -2264,6 +2534,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         completeMagicSignInLink,
         dismissMagicLinkPrompt,
         pendingMagicLinkPrompt,
+        apkMagicLinkWaiting: Boolean(activeMagicRelayId),
+        cancelApkMagicLinkWait,
+        pendingBrowserApproval,
+        approveBrowserMagicLinkRelay,
+        dismissBrowserMagicLinkApproval,
         publicAuthFlags,
         globalSecuritySettings,
         sendPasswordReset,

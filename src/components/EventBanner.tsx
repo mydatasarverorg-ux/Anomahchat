@@ -3,8 +3,6 @@ import { createPortal } from 'react-dom';
 import confetti from 'canvas-confetti';
 import {
   ExternalLink,
-  Maximize2,
-  Play,
   Sparkles,
   Tv,
   X,
@@ -140,7 +138,7 @@ function SmartBannerVideo({
         setUseIframe(true);
         onFallbackStateChange?.(true);
       }
-    }, 7000);
+    }, 12000);
     return () => window.clearTimeout(timer);
   }, [activeSrc, candidateIdx, useIframe, videoInfo.isGoogleDrive, videoInfo.previewUrl, videoInfo.streamCandidates.length, onFallbackStateChange]);
 
@@ -169,7 +167,6 @@ function SmartBannerVideo({
         referrerPolicy="no-referrer"
         loading="lazy"
         className={`${className} border-0 bg-slate-950 ${isBackdrop ? 'pointer-events-none' : ''}`}
-        style={style}
       />
     );
   }
@@ -273,7 +270,7 @@ export function EventVideoTvModal({
       } else if (videoInfo.previewUrl) {
         setUseIframe(true);
       }
-    }, 6500);
+    }, 12000);
     return () => window.clearTimeout(timer);
   }, [open, activeSrc, candidateIdx, useIframe, videoInfo.isGoogleDrive, videoInfo.previewUrl, videoInfo.streamCandidates.length]);
 
@@ -333,7 +330,7 @@ export function EventVideoTvModal({
             allowFullScreen
             sandbox="allow-scripts allow-same-origin allow-presentation"
             referrerPolicy="no-referrer"
-            className="w-full aspect-video max-h-[82dvh] border-0 bg-black"
+            className="w-full h-[74dvh] sm:h-auto sm:aspect-video sm:max-h-[82dvh] border-0 bg-black"
           />
         ) : videoFailed ? (
           <p className="text-sm text-white/75 px-6 text-center">
@@ -580,13 +577,6 @@ export function EventBanner({
               isBackdrop
               onAllFailed={() => setMediaFailed(true)}
             />
-            {canOpenTvModal && (
-              <div className="absolute inset-0 bg-black/20 group-hover:bg-black/40 transition flex items-center justify-center">
-                <span className="w-6 h-6 rounded-full bg-black/65 text-white flex items-center justify-center shadow">
-                  <Play className="w-3 h-3 ml-0.5" />
-                </span>
-              </div>
-            )}
           </div>
         );
       }
@@ -625,19 +615,6 @@ export function EventBanner({
             isBackdrop
             onAllFailed={() => setMediaFailed(true)}
           />
-          {canOpenTvModal && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                openTvModal();
-              }}
-              className="absolute bottom-2 right-2 px-2 py-1 rounded-lg bg-black/70 hover:bg-black/85 border border-white/15 text-white text-[10px] font-semibold inline-flex items-center gap-1 shadow transition cursor-pointer"
-            >
-              <Maximize2 className="w-3 h-3" />
-              <span>{bn ? 'টিভি ভিউ' : 'Watch'}</span>
-            </button>
-          )}
         </div>
       );
     }

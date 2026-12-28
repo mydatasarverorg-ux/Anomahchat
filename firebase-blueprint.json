@@ -1457,9 +1457,43 @@
         }
       },
       "required": ["userId", "isBanned", "bannedAt", "bannedBy"]
+    },
+    "MagicLinkRelay": {
+      "title": "MagicLinkRelay",
+      "description": "Short-lived zero-PII one-time relay used by the Android APK to receive browser-approved magic sign-in links",
+      "type": "object",
+      "properties": {
+        "relayId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{32,64}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved"]
+        },
+        "magicLinkUrl": {
+          "type": "string",
+          "maxLength": 1800
+        },
+        "createdAtMs": {
+          "type": "number"
+        },
+        "expiresAtMs": {
+          "type": "number"
+        },
+        "approvedAtMs": {
+          "type": "number"
+        }
+      },
+      "required": ["relayId", "status", "magicLinkUrl", "createdAtMs", "expiresAtMs"]
     }
   },
   "firestore": {
+    "/magic_link_relays/{relayId}": {
+      "schema": "MagicLinkRelay",
+      "description": "Short-lived zero-PII one-time approval relay docs for APK magic-link sign-in (list disabled)"
+    },
     "/bans/{userId}": {
       "schema": "BanRecord",
       "description": "Authoritative admin-only suspension records read by Firestore security rules"

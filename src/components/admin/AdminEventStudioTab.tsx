@@ -118,6 +118,11 @@ export function AdminEventStudioTab({ language }: AdminEventStudioTabProps) {
   const [confirmReset, setConfirmReset] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [probingImage, setProbingImage] = useState(false);
+  const [probingVideo, setProbingVideo] = useState(false);
+  const [videoProbeResult, setVideoProbeResult] = useState<{
+    url: string;
+    mode: 'direct' | 'drive_iframe' | 'failed';
+  } | null>(null);
   const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
@@ -299,6 +304,80 @@ export function AdminEventStudioTab({ language }: AdminEventStudioTabProps) {
       }
     } finally {
       setProbingImage(false);
+    }
+  };
+
+  const handleProbeVideoUrl = async () => {
+    const raw = draft.banner.mediaUrl.trim();
+    if (!raw) return;
+    setStatusMsg(null);
+    setVideoProbeResult(null);
+
+    if (!/^https:\/\//i.test(raw)) {
+      setStatusMsg({
+        type: 'error',
+        text: bn
+          ? 'নিরাপত্তার জন্য শুধুমাত্র https:// ভিডিও লিংক ব্যবহার করুন।'
+          : 'For security, only https:// video links are allowed.',
+      });
+      return;
+    }
+
+    const info = normalizeBannerVideoInput(raw);
+    if (!info.streamCandidates.length) {
+      setVideoProbeResult({ url: raw, mode: 'failed' });
+      return;
+    }
+
+    setProbingVideo(true);
+    try {
+      const testCandidate = (src: string) =>
+        new Promise<boolean>((resolve) => {
+          const v = document.createElement('video');
+          let done = false;
+          const finish = (ok: boolean) => {
+            if (done) return;
+            done = true;
+            window.clearTimeout(timer);
+            v.removeEventListener('loadedmetadata', onOk);
+            v.removeEventListener('canplay', onOk);
+            v.removeEventListener('error', onErr);
+            v.pause();
+            v.removeAttribute('src');
+            v.load();
+            resolve(ok);
+          };
+          const onOk = () => finish(true);
+          const onErr = () => finish(false);
+          const timer = window.setTimeout(() => finish(false), 8000);
+          v.muted = true;
+          v.playsInline = true;
+          v.preload = 'metadata';
+          v.addEventListener('loadedmetadata', onOk, { once: true });
+          v.addEventListener('canplay', onOk, { once: true });
+          v.addEventListener('error', onErr, { once: true });
+          v.src = src;
+          v.load();
+        });
+
+      let directOk = false;
+      for (const candidate of info.streamCandidates) {
+        const ok = await testCandidate(candidate);
+        if (ok) {
+          directOk = true;
+          break;
+        }
+      }
+
+      if (directOk) {
+        setVideoProbeResult({ url: raw, mode: 'direct' });
+      } else if (info.isGoogleDrive && info.previewUrl) {
+        setVideoProbeResult({ url: raw, mode: 'drive_iframe' });
+      } else {
+        setVideoProbeResult({ url: raw, mode: 'failed' });
+      }
+    } finally {
+      setProbingVideo(false);
     }
   };
 
@@ -729,36 +808,106 @@ export function AdminEventStudioTab({ language }: AdminEventStudioTabProps) {
 
               {draft.banner.mediaType === 'video' && (() => {
                 const videoInfo = normalizeBannerVideoInput(draft.banner.mediaUrl);
+                const activeProbe =
+                  videoProbeResult && videoProbeResult.url === draft.banner.mediaUrl.trim()
+                    ? videoProbeResult.mode
+                    : null;
                 return (
                   <div className="space-y-2.5">
-                    <input
-                      type="url"
-                      value={draft.banner.mediaUrl}
-                      onChange={(e) => updateBanner('mediaUrl', e.target.value)}
-                      placeholder="https://drive.google.com/file/d/.../view  or  https://.../banner.mp4"
-                      className="w-full px-3 py-2 rounded-xl bg-slate-950/60 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
-                    />
-                    {videoInfo.isGoogleDrive && videoInfo.fileId && (
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="url"
+                        value={draft.banner.mediaUrl}
+                        onChange={(e) => {
+                          setVideoProbeResult(null);
+                          updateBanner('mediaUrl', e.target.value);
+                        }}
+                        placeholder="https://drive.google.com/file/d/.../view  or  https://.../banner.mp4"
+                        className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-950/60 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                      />
+                      <button
+                        type="button"
+                        disabled={probingVideo || !draft.banner.mediaUrl.trim()}
+                        onClick={handleProbeVideoUrl}
+                        className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+                      >
+                        {probingVideo ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                        )}
+                        <span>{bn ? 'যাচাই' : 'Verify'}</span>
+                      </button>
+                    </div>
+
+                    {activeProbe === 'direct' && (
                       <div className="flex items-start gap-2 p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-[11px] text-emerald-300 leading-relaxed">
                         <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                         <div>
                           <div className="font-semibold">
                             {bn
-                              ? 'Google Drive ভিডিও লিংক শনাক্ত হয়েছে (অটো-কনভার্ট হবে)'
-                              : 'Google Drive video link detected (auto-converted)'}
+                              ? 'দারুণ! ভিডিওটি সরাসরি ক্লিন প্লেয়ারে চলবে।'
+                              : 'Clean direct video stream verified!'}
                           </div>
                           <div className="text-emerald-200/80 mt-0.5">
                             {bn
-                              ? 'ফাইলের শেয়ার পারমিশন অবশ্যই "Anyone with the link → Viewer" করে রাখুন। সরাসরি প্লে না হলে অটো-প্রিভিউ ফ্রেম চালু হবে।'
-                              : 'Ensure the file sharing permission is set to "Anyone with the link → Viewer". Falls back automatically to preview embed if needed.'}
+                              ? 'কোনো লাইন/সিক বার, পজ/প্লে আইকন বা বর্ডার ছাড়াই স্বয়ংক্রিয়ভাবে লুপ হয়ে চলবে।'
+                              : 'Plays borderless with zero seek bar, zero overlay icons, and seamless silent looping.'}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {activeProbe === 'drive_iframe' && (
+                      <div className="flex items-start gap-2 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/35 text-[11px] text-amber-200 leading-relaxed">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-400" />
+                        <div>
+                          <div className="font-semibold text-amber-300">
+                            {bn
+                              ? 'Google Drive সরাসরি স্ট্রিম বন্ধ রেখেছে — Drive প্লেয়ার চালু হবে।'
+                              : 'Google Drive blocked direct streaming — Drive iframe player will be used.'}
+                          </div>
+                          <div className="text-amber-100/85 mt-0.5">
+                            {bn
+                              ? 'Google Drive-এর নিজস্ব প্লেয়ারের ভেতরের সাদা টানার লাইন, পজ চিহ্ন ও ↗ আইকন কোনো অ্যাপই সরাতে পারে না। একদম পরিষ্কার বর্ডার ও আইকনবিহীন ভিডিওর জন্য সরাসরি HTTPS .mp4 লিংক (যেমন: GitHub Releases, Firebase Storage বা Cloudinary) ব্যবহার করুন।'
+                              : "Google Drive's built-in seek bar, pause icon, and pop-out button cannot be removed by any app. For 100% clean borderless looping, host the clip on a direct HTTPS .mp4 URL (e.g. GitHub Releases, Firebase Storage, or Cloudinary)."}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {activeProbe === 'failed' && (
+                      <div className="flex items-start gap-2 p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-[11px] text-rose-200 leading-relaxed">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-400" />
+                        <div>
+                          {bn
+                            ? 'ভিডিওটি চালু করা যায়নি। লিংকটি পাবলিক কি না এবং সরাসরি MP4/WebM ফরম্যাট কি না যাচাই করুন।'
+                            : 'Could not decode this video URL. Confirm it is publicly accessible and uses a direct MP4/WebM format.'}
+                        </div>
+                      </div>
+                    )}
+
+                    {!activeProbe && videoInfo.isGoogleDrive && videoInfo.fileId && (
+                      <div className="flex items-start gap-2 p-2.5 rounded-xl bg-slate-800/70 border border-slate-700 text-[11px] text-slate-300 leading-relaxed">
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5 text-emerald-400" />
+                        <div>
+                          <div className="font-semibold text-white">
+                            {bn
+                              ? 'Google Drive লিংক শনাক্ত হয়েছে'
+                              : 'Google Drive link detected'}
+                          </div>
+                          <div className="text-slate-300/90 mt-0.5">
+                            {bn
+                              ? 'শেয়ার পারমিশন "Anyone with the link → Viewer" রাখুন। ক্লিন প্লে হয় কি না দেখতে "যাচাই" বাটনে চাপ দিন।'
+                              : 'Keep sharing set to "Anyone with the link → Viewer". Tap "Verify" to test whether direct chromeless playback works.'}
                           </div>
                         </div>
                       </div>
                     )}
                     <p className="text-[11px] text-slate-400 leading-relaxed">
                       {bn
-                        ? 'Google Drive শেয়ার লিংক অথবা সরাসরি MP4 / WebM https:// লিংক দিন। ছোট লুপ ব্যানারের জন্য স্বল্প সাইজের ভিডিও (১–৫ MB) সবচেয়ে ভালো চলে।'
-                        : 'Paste a Google Drive share link or direct https:// MP4/WebM URL. Small looping clips (1–5 MB) load fastest on mobile.'}
+                        ? 'একদম সিক-বার ও আইকন ছাড়া ব্যানার ভিডিওর জন্য সরাসরি https://.../video.mp4 লিংক সবচেয়ে ভালো কাজ করে (১–৫ MB)।'
+                        : 'For zero seek bar or player icons, a direct https://.../video.mp4 URL (1–5 MB) works best.'}
                     </p>
                   </div>
                 );
