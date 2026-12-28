@@ -17,22 +17,36 @@ import android.media.AudioAttributes;
 import android.media.MediaScannerConnection;
 import android.media.RingtoneManager;
 import android.net.Uri;
+import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Base64;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.PermissionRequest;
+import android.webkit.SslErrorHandler;
 import android.webkit.URLUtil;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
 import android.widget.Toast;
 import androidx.core.app.ActivityCompat;
 import androidx.core.app.NotificationCompat;
@@ -327,8 +341,208 @@ public class MainActivity extends BridgeActivity {
 
                     @Override
                     public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, android.os.Message resultMsg) {
-                        final android.app.Dialog authDialog = new android.app.Dialog(MainActivity.this, android.R.style.Theme_DeviceDefault_Light_NoActionBar_Fullscreen);
+                        final android.app.Dialog authDialog = new android.app.Dialog(MainActivity.this, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen);
+                        final float density = getResources().getDisplayMetrics().density;
+                        final int padSm = Math.round(12 * density);
+                        final int padMd = Math.round(16 * density);
+                        final boolean[] isPopupDestroyed = new boolean[]{false};
+                        final String[] lastPopupUrl = new String[]{""};
+                        final Handler uiHandler = new Handler(Looper.getMainLooper());
+
+                        LinearLayout rootLayout = new LinearLayout(MainActivity.this);
+                        rootLayout.setOrientation(LinearLayout.VERTICAL);
+                        rootLayout.setBackgroundColor(Color.parseColor("#0f172a"));
+                        rootLayout.setLayoutParams(new ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                        ));
+
+                        // Header bar with title, status subtitle, and visible Close (X) button
+                        LinearLayout headerBar = new LinearLayout(MainActivity.this);
+                        headerBar.setOrientation(LinearLayout.HORIZONTAL);
+                        headerBar.setGravity(Gravity.CENTER_VERTICAL);
+                        headerBar.setBackgroundColor(Color.parseColor("#0f172a"));
+                        headerBar.setPadding(padMd, padSm, padSm, padSm);
+                        headerBar.setLayoutParams(new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                        ));
+
+                        LinearLayout titleCol = new LinearLayout(MainActivity.this);
+                        titleCol.setOrientation(LinearLayout.VERTICAL);
+                        LinearLayout.LayoutParams titleColParams = new LinearLayout.LayoutParams(
+                                0,
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                1f
+                        );
+                        titleCol.setLayoutParams(titleColParams);
+
+                        final TextView titleText = new TextView(MainActivity.this);
+                        titleText.setText("Google Sign-In");
+                        titleText.setTextColor(Color.WHITE);
+                        titleText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                        titleCol.addView(titleText);
+
+                        final TextView subtitleText = new TextView(MainActivity.this);
+                        subtitleText.setText("Connecting securely...");
+                        subtitleText.setTextColor(Color.parseColor("#94a3b8"));
+                        subtitleText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                        subtitleText.setSingleLine(true);
+                        titleCol.addView(subtitleText);
+
+                        headerBar.addView(titleCol);
+
+                        final TextView closeBtn = new TextView(MainActivity.this);
+                        closeBtn.setText("✕");
+                        closeBtn.setTextColor(Color.WHITE);
+                        closeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+                        closeBtn.setGravity(Gravity.CENTER);
+                        closeBtn.setPadding(padMd, padSm, padMd, padSm);
+                        closeBtn.setContentDescription("Close sign-in window");
+                        closeBtn.setOnClickListener(v -> {
+                            try {
+                                if (authDialog.isShowing()) authDialog.dismiss();
+                            } catch (Exception ignored) {
+                            }
+                        });
+                        headerBar.addView(closeBtn);
+                        rootLayout.addView(headerBar);
+
+                        // Horizontal loading progress bar
+                        final ProgressBar progressBar = new ProgressBar(
+                                MainActivity.this,
+                                null,
+                                android.R.attr.progressBarStyleHorizontal
+                        );
+                        progressBar.setMax(100);
+                        progressBar.setProgress(10);
+                        progressBar.setIndeterminate(false);
+                        progressBar.setLayoutParams(new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                Math.round(3 * density)
+                        ));
+                        rootLayout.addView(progressBar);
+
+                        // Content area holding authWebView + initial loading indicator + error overlay
+                        FrameLayout contentFrame = new FrameLayout(MainActivity.this);
+                        contentFrame.setBackgroundColor(Color.parseColor("#0f172a"));
+                        contentFrame.setLayoutParams(new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                0,
+                                1f
+                        ));
+
                         final WebView authWebView = new WebView(MainActivity.this);
+                        authWebView.setBackgroundColor(Color.WHITE);
+                        authWebView.setLayoutParams(new FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                        ));
+
+                        final LinearLayout loadingOverlay = new LinearLayout(MainActivity.this);
+                        loadingOverlay.setOrientation(LinearLayout.VERTICAL);
+                        loadingOverlay.setGravity(Gravity.CENTER);
+                        loadingOverlay.setBackgroundColor(Color.parseColor("#0f172a"));
+                        loadingOverlay.setLayoutParams(new FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                        ));
+                        ProgressBar spinner = new ProgressBar(MainActivity.this);
+                        loadingOverlay.addView(spinner);
+                        final TextView loadingLabel = new TextView(MainActivity.this);
+                        loadingLabel.setText("Loading Google Sign-In...");
+                        loadingLabel.setTextColor(Color.parseColor("#e2e8f0"));
+                        loadingLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+                        loadingLabel.setPadding(padMd, padMd, padMd, 0);
+                        loadingLabel.setGravity(Gravity.CENTER);
+                        loadingOverlay.addView(loadingLabel);
+
+                        final LinearLayout errorOverlay = new LinearLayout(MainActivity.this);
+                        errorOverlay.setOrientation(LinearLayout.VERTICAL);
+                        errorOverlay.setGravity(Gravity.CENTER);
+                        errorOverlay.setVisibility(View.GONE);
+                        errorOverlay.setBackgroundColor(Color.parseColor("#0f172a"));
+                        errorOverlay.setPadding(padMd * 2, padMd, padMd * 2, padMd);
+                        errorOverlay.setLayoutParams(new FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                        ));
+
+                        final TextView errorTitle = new TextView(MainActivity.this);
+                        errorTitle.setText("Could not load Google Sign-In");
+                        errorTitle.setTextColor(Color.WHITE);
+                        errorTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+                        errorTitle.setGravity(Gravity.CENTER);
+                        errorOverlay.addView(errorTitle);
+
+                        final TextView errorMessage = new TextView(MainActivity.this);
+                        errorMessage.setText("Please check your internet connection and try again, or sign in with Email & Password.");
+                        errorMessage.setTextColor(Color.parseColor("#cbd5e1"));
+                        errorMessage.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                        errorMessage.setGravity(Gravity.CENTER);
+                        errorMessage.setPadding(0, padSm, 0, padMd);
+                        errorOverlay.addView(errorMessage);
+
+                        LinearLayout errorButtons = new LinearLayout(MainActivity.this);
+                        errorButtons.setOrientation(LinearLayout.HORIZONTAL);
+                        errorButtons.setGravity(Gravity.CENTER);
+
+                        Button retryBtn = new Button(MainActivity.this);
+                        retryBtn.setText("Retry");
+                        retryBtn.setTextColor(Color.WHITE);
+                        retryBtn.setBackgroundColor(Color.parseColor("#2563eb"));
+                        retryBtn.setPadding(padMd, padSm, padMd, padSm);
+                        retryBtn.setOnClickListener(v -> {
+                            errorOverlay.setVisibility(View.GONE);
+                            loadingOverlay.setVisibility(View.VISIBLE);
+                            progressBar.setVisibility(View.VISIBLE);
+                            subtitleText.setText("Retrying...");
+                            if (lastPopupUrl[0] != null && !lastPopupUrl[0].isEmpty()) {
+                                authWebView.loadUrl(lastPopupUrl[0]);
+                            } else {
+                                authWebView.reload();
+                            }
+                        });
+                        errorButtons.addView(retryBtn);
+
+                        View spacer = new View(MainActivity.this);
+                        spacer.setLayoutParams(new LinearLayout.LayoutParams(padSm, 1));
+                        errorButtons.addView(spacer);
+
+                        Button cancelBtn = new Button(MainActivity.this);
+                        cancelBtn.setText("Close");
+                        cancelBtn.setTextColor(Color.parseColor("#e2e8f0"));
+                        cancelBtn.setBackgroundColor(Color.parseColor("#334155"));
+                        cancelBtn.setPadding(padMd, padSm, padMd, padSm);
+                        cancelBtn.setOnClickListener(v -> {
+                            try {
+                                if (authDialog.isShowing()) authDialog.dismiss();
+                            } catch (Exception ignored) {
+                            }
+                        });
+                        errorButtons.addView(cancelBtn);
+                        errorOverlay.addView(errorButtons);
+
+                        contentFrame.addView(authWebView);
+                        contentFrame.addView(loadingOverlay);
+                        contentFrame.addView(errorOverlay);
+                        rootLayout.addView(contentFrame);
+
+                        final Runnable showPopupError = () -> {
+                            loadingOverlay.setVisibility(View.GONE);
+                            progressBar.setVisibility(View.GONE);
+                            errorOverlay.setVisibility(View.VISIBLE);
+                        };
+
+                        // Safety timeout: never leave the user stuck on a blank screen silently if handler stalls
+                        final Runnable slowLoadHint = () -> {
+                            if (!isPopupDestroyed[0] && loadingOverlay.getVisibility() == View.VISIBLE) {
+                                loadingLabel.setText("Still waiting for Google...\nYou can close (✕) and try Email & Password if it stays stuck.");
+                                subtitleText.setText("Slow response");
+                            }
+                        };
+                        uiHandler.postDelayed(slowLoadHint, 10000);
+
                         CookieManager authCookies = CookieManager.getInstance();
                         authCookies.setAcceptCookie(true);
                         authCookies.setAcceptThirdPartyCookies(authWebView, true);
@@ -337,22 +551,105 @@ public class MainActivity extends BridgeActivity {
                         authSettings.setJavaScriptEnabled(true);
                         authSettings.setDomStorageEnabled(true);
                         authSettings.setDatabaseEnabled(true);
-                        authSettings.setSupportMultipleWindows(false);
+                        authSettings.setSupportMultipleWindows(true);
                         authSettings.setJavaScriptCanOpenWindowsAutomatically(true);
                         authSettings.setUserAgentString(standardChromeUA);
 
                         authWebView.setWebChromeClient(new WebChromeClient() {
                             @Override
+                            public void onProgressChanged(WebView wv, int newProgress) {
+                                runOnUiThread(() -> {
+                                    if (isPopupDestroyed[0]) return;
+                                    progressBar.setProgress(Math.max(5, Math.min(100, newProgress)));
+                                    if (newProgress >= 100) {
+                                        progressBar.setVisibility(View.GONE);
+                                    } else {
+                                        progressBar.setVisibility(View.VISIBLE);
+                                    }
+                                });
+                            }
+
+                            @Override
+                            public boolean onCreateWindow(WebView subView, boolean subDialog, boolean subGesture, android.os.Message subResultMsg) {
+                                // Keep 2FA/Passkey/account recovery sub-popups inside authWebView when possible
+                                WebView tempView = new WebView(MainActivity.this);
+                                tempView.setWebViewClient(new android.webkit.WebViewClient() {
+                                    @Override
+                                    public boolean shouldOverrideUrlLoading(WebView tv, WebResourceRequest subReq) {
+                                        Uri u = subReq != null ? subReq.getUrl() : null;
+                                        if (u != null && isAllowedOAuthPopupUrl(u)) {
+                                            authWebView.loadUrl(u.toString());
+                                        } else if (u != null && "https".equalsIgnoreCase(u.getScheme())) {
+                                            try {
+                                                Intent externalIntent = new Intent(Intent.ACTION_VIEW, u);
+                                                externalIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                                                startActivity(externalIntent);
+                                            } catch (Exception ignored) {
+                                            }
+                                        }
+                                        try {
+                                            tv.destroy();
+                                        } catch (Exception ignored) {
+                                        }
+                                        return true;
+                                    }
+                                });
+                                WebView.WebViewTransport subTransport = (WebView.WebViewTransport) subResultMsg.obj;
+                                subTransport.setWebView(tempView);
+                                subResultMsg.sendToTarget();
+                                return true;
+                            }
+
+                            @Override
                             public void onCloseWindow(WebView window) {
-                                if (authDialog != null && authDialog.isShowing()) {
-                                    authDialog.dismiss();
-                                }
+                                runOnUiThread(() -> {
+                                    // Brief delay lets Firebase postMessage finish returning credentials to window.opener
+                                    uiHandler.postDelayed(() -> {
+                                        try {
+                                            if (authDialog.isShowing()) {
+                                                authDialog.dismiss();
+                                            }
+                                        } catch (Exception ignored) {
+                                        }
+                                    }, 350);
+                                });
                             }
                         });
 
                         authWebView.setWebViewClient(new android.webkit.WebViewClient() {
                             @Override
-                            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                            public void onPageStarted(WebView wv, String url, android.graphics.Bitmap favicon) {
+                                super.onPageStarted(wv, url, favicon);
+                                if (url != null && !url.startsWith("about:")) {
+                                    lastPopupUrl[0] = url;
+                                }
+                                runOnUiThread(() -> {
+                                    if (isPopupDestroyed[0]) return;
+                                    errorOverlay.setVisibility(View.GONE);
+                                    progressBar.setVisibility(View.VISIBLE);
+                                    try {
+                                        Uri parsed = Uri.parse(url);
+                                        if (parsed.getHost() != null) {
+                                            subtitleText.setText(parsed.getHost());
+                                        }
+                                    } catch (Exception ignored) {
+                                    }
+                                });
+                            }
+
+                            @Override
+                            public void onPageCommitVisible(WebView wv, String url) {
+                                super.onPageCommitVisible(wv, url);
+                                runOnUiThread(() -> {
+                                    if (isPopupDestroyed[0]) return;
+                                    if (url != null && !url.startsWith("about:")) {
+                                        loadingOverlay.setVisibility(View.GONE);
+                                    }
+                                });
+                            }
+
+                            @Override
+                            public boolean shouldOverrideUrlLoading(WebView wv, WebResourceRequest request) {
                                 Uri targetUri = request != null ? request.getUrl() : null;
                                 if (isAllowedOAuthPopupUrl(targetUri)) {
                                     return false;
@@ -368,7 +665,7 @@ public class MainActivity extends BridgeActivity {
                                             String decoded = Uri.decode(encoded);
                                             Uri fallbackUri = Uri.parse(decoded);
                                             if (isAllowedOAuthPopupUrl(fallbackUri)) {
-                                                view.loadUrl(decoded);
+                                                wv.loadUrl(decoded);
                                                 return true;
                                             }
                                         }
@@ -388,29 +685,90 @@ public class MainActivity extends BridgeActivity {
                             }
 
                             @Override
-                            public void onPageFinished(WebView view, String url) {
-                                super.onPageFinished(view, url);
+                            public void onPageFinished(WebView wv, String url) {
+                                super.onPageFinished(wv, url);
                                 try {
                                     CookieManager.getInstance().flush();
                                 } catch (Exception ignored) {
                                 }
+                                runOnUiThread(() -> {
+                                    if (isPopupDestroyed[0]) return;
+                                    if (url != null && !url.startsWith("about:")) {
+                                        loadingOverlay.setVisibility(View.GONE);
+                                        progressBar.setVisibility(View.GONE);
+                                    }
+                                });
+                            }
+
+                            @Override
+                            public void onReceivedError(WebView wv, WebResourceRequest request, WebResourceError error) {
+                                super.onReceivedError(wv, request, error);
+                                if (request == null || !request.isForMainFrame()) return;
+                                final String desc = (error != null && error.getDescription() != null)
+                                        ? error.getDescription().toString()
+                                        : "Network error while contacting Google.";
+                                runOnUiThread(() -> {
+                                    if (isPopupDestroyed[0]) return;
+                                    subtitleText.setText("Connection error");
+                                    errorTitle.setText("Google Sign-In failed to load");
+                                    errorMessage.setText(desc + "\n\nCheck your internet connection or use Email & Password.");
+                                    showPopupError.run();
+                                });
+                            }
+
+                            @Override
+                            public void onReceivedHttpError(WebView wv, WebResourceRequest request, WebResourceResponse errorResponse) {
+                                super.onReceivedHttpError(wv, request, errorResponse);
+                                if (request == null || !request.isForMainFrame() || errorResponse == null) return;
+                                final int code = errorResponse.getStatusCode();
+                                if (code < 400) return;
+                                runOnUiThread(() -> {
+                                    if (isPopupDestroyed[0]) return;
+                                    subtitleText.setText("HTTP " + code);
+                                    errorTitle.setText("Google Sign-In error (HTTP " + code + ")");
+                                    errorMessage.setText(
+                                            code == 403
+                                                    ? "Google blocked this sign-in window (403). Please try Email & Password login."
+                                                    : "Server returned HTTP " + code + ". Please retry or use Email & Password login."
+                                    );
+                                    showPopupError.run();
+                                });
+                            }
+
+                            @Override
+                            public void onReceivedSslError(WebView wv, SslErrorHandler handler, SslError error) {
+                                if (handler != null) {
+                                    handler.cancel();
+                                }
+                                runOnUiThread(() -> {
+                                    if (isPopupDestroyed[0]) return;
+                                    subtitleText.setText("SSL error");
+                                    errorTitle.setText("Secure connection failed");
+                                    errorMessage.setText("SSL certificate check failed. Please verify your phone date & time or try another network.");
+                                    showPopupError.run();
+                                });
                             }
                         });
 
                         authDialog.setOnDismissListener(d -> {
+                            isPopupDestroyed[0] = true;
+                            uiHandler.removeCallbacks(slowLoadHint);
                             try {
                                 CookieManager.getInstance().flush();
                             } catch (Exception ignored) {
                             }
-                            try {
-                                authWebView.stopLoading();
-                                authWebView.loadUrl("about:blank");
-                                authWebView.destroy();
-                            } catch (Exception ignored) {
-                            }
+                            // Delay teardown slightly so any in-flight Firebase postMessage finishes cleanly
+                            uiHandler.postDelayed(() -> {
+                                try {
+                                    authWebView.stopLoading();
+                                    authWebView.loadUrl("about:blank");
+                                    authWebView.destroy();
+                                } catch (Exception ignored) {
+                                }
+                            }, 600);
                         });
 
-                        authDialog.setContentView(authWebView);
+                        authDialog.setContentView(rootLayout);
                         authDialog.show();
 
                         WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;

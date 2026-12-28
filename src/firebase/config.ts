@@ -2,33 +2,57 @@ import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import {
   initializeFirestore,
+  memoryLocalCache,
   persistentLocalCache,
   persistentMultipleTabManager,
+  persistentSingleTabManager,
   setLogLevel,
   doc,
   getDocFromServer,
+  type Firestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
+import { isNativeApkApp } from '../utils/appVersion';
 
 // Initialize Firebase App
 const app = initializeApp(firebaseConfig);
+const isApkRuntime = isNativeApkApp();
 
-// Silence internal SDK offline & timeout warnings so temporary network/proxy handshakes
-// do not emit unhandled console errors in cloud preview environments
-setLogLevel('silent');
+// Silence noisy proxy handshake warnings in web preview; surface real errors inside APK WebView
+setLogLevel(isApkRuntime ? 'error' : 'silent');
 
-// Initialize Firestore with persistent multi-tab cache and long polling
-// Using experimentalForceLongPolling skips WebSocket streaming probes that trigger 10s timeout warnings in iframes
-export const db = initializeFirestore(
-  app,
-  {
-    localCache: persistentLocalCache({
-      tabManager: persistentMultipleTabManager(),
-    }),
-    experimentalForceLongPolling: true,
-  },
-  firebaseConfig.firestoreDatabaseId
-);
+// Initialize Firestore:
+// - Android WebView is single-tab, so multi-tab IndexedDB locks can stall login/reads.
+//   Use persistentSingleTabManager(forceOwnership) on APK with a safe memoryLocalCache fallback.
+// - Keep persistentMultipleTabManager on standard web browsers.
+function createFirestoreInstance(): Firestore {
+  const tabManager = isApkRuntime
+    ? persistentSingleTabManager({ forceOwnership: true })
+    : persistentMultipleTabManager();
+
+  try {
+    return initializeFirestore(
+      app,
+      {
+        localCache: persistentLocalCache({ tabManager }),
+        experimentalForceLongPolling: true,
+      },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch (err) {
+    console.warn('Firestore persistent cache unavailable, falling back to memory cache:', err);
+    return initializeFirestore(
+      app,
+      {
+        localCache: memoryLocalCache(),
+        experimentalForceLongPolling: true,
+      },
+      firebaseConfig.firestoreDatabaseId
+    );
+  }
+}
+
+export const db = createFirestoreInstance();
 
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();

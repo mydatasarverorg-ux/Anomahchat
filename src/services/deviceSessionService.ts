@@ -29,6 +29,64 @@ const DEVICE_ID_STORAGE_KEY = 'anomah_device_id_v1';
 const APPROX_LOC_CACHE_KEY = 'anomah_approx_loc_v1';
 const SECURITY_SUPER_ADMIN_EMAIL = 'chinisdramaorg@gmail.com';
 export const QR_CHALLENGE_TTL_MS = 120_000;
+const SETTINGS_READ_TIMEOUT_MS = 5000;
+const SESSION_SYNC_TIMEOUT_MS = 8000;
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: T): Promise<T> {
+  return new Promise<T>((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(fallback);
+      }
+    }, timeoutMs);
+    promise.then(
+      (value) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(value);
+        }
+      },
+      () => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(fallback);
+        }
+      }
+    );
+  });
+}
+
+function rejectAfterTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        reject(new Error(`${label} timed out after ${timeoutMs}ms`));
+      }
+    }, timeoutMs);
+    promise.then(
+      (value) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(value);
+        }
+      },
+      (err) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          reject(err);
+        }
+      }
+    );
+  });
+}
 
 export const DEFAULT_SECURITY_SETTINGS: AppSecuritySettings = {
   defaultMobileLimit: 1,
@@ -314,8 +372,12 @@ function normalizePublicAuthFlags(
 
 export async function getPublicAuthFlags(): Promise<PublicAuthFlags> {
   try {
-    const snap = await getDoc(doc(db, 'app_settings', 'public_flags'));
-    if (!snap.exists()) return DEFAULT_PUBLIC_AUTH_FLAGS;
+    const snap = await withTimeout(
+      getDoc(doc(db, 'app_settings', 'public_flags')),
+      SETTINGS_READ_TIMEOUT_MS,
+      null
+    );
+    if (!snap || !snap.exists()) return DEFAULT_PUBLIC_AUTH_FLAGS;
     return normalizePublicAuthFlags(snap.data() as Partial<PublicAuthFlags>);
   } catch {
     return DEFAULT_PUBLIC_AUTH_FLAGS;
@@ -342,8 +404,12 @@ export function subscribeToPublicAuthFlags(
 
 export async function getGlobalSecuritySettings(): Promise<AppSecuritySettings> {
   try {
-    const snap = await getDoc(doc(db, 'app_settings', 'security'));
-    if (!snap.exists()) return DEFAULT_SECURITY_SETTINGS;
+    const snap = await withTimeout(
+      getDoc(doc(db, 'app_settings', 'security')),
+      SETTINGS_READ_TIMEOUT_MS,
+      null
+    );
+    if (!snap || !snap.exists()) return DEFAULT_SECURITY_SETTINGS;
     return normalizeSecuritySettings(snap.data() as Partial<AppSecuritySettings>);
   } catch {
     return DEFAULT_SECURITY_SETTINGS;
@@ -371,8 +437,12 @@ export function subscribeToGlobalSecuritySettings(
 export async function getAdminSecuritySettings(): Promise<AdminSecuritySettings> {
   if (!isCurrentAuthVerifiedAdmin()) return DEFAULT_ADMIN_SECURITY_SETTINGS;
   try {
-    const snap = await getDoc(doc(db, 'app_settings', 'admin_security'));
-    if (!snap.exists()) return DEFAULT_ADMIN_SECURITY_SETTINGS;
+    const snap = await withTimeout(
+      getDoc(doc(db, 'app_settings', 'admin_security')),
+      SETTINGS_READ_TIMEOUT_MS,
+      null
+    );
+    if (!snap || !snap.exists()) return DEFAULT_ADMIN_SECURITY_SETTINGS;
     const data = snap.data() as Partial<AdminSecuritySettings>;
     return {
       adminMobileLimit:
@@ -643,7 +713,11 @@ export async function registerOrSyncDeviceSession(
     const [globalSettings, adminSettings, sessionsSnap, approxLoc] = await Promise.all([
       getGlobalSecuritySettings(),
       isVerifiedAdmin ? getAdminSecuritySettings() : Promise.resolve(DEFAULT_ADMIN_SECURITY_SETTINGS),
-      getDocs(collection(db, 'users', profile.userId, 'sessions')),
+      rejectAfterTimeout(
+        getDocs(collection(db, 'users', profile.userId, 'sessions')),
+        SESSION_SYNC_TIMEOUT_MS,
+        'Device session query'
+      ),
       fetchApproxLocation(),
     ]);
 
@@ -818,7 +892,11 @@ export async function registerOrSyncDeviceSession(
       lastActiveAt: nowIso,
     };
 
-    await setDoc(doc(db, 'users', profile.userId, 'sessions', meta.deviceId), sessionDoc);
+    await rejectAfterTimeout(
+      setDoc(doc(db, 'users', profile.userId, 'sessions', meta.deviceId), sessionDoc),
+      SESSION_SYNC_TIMEOUT_MS,
+      'Device session write'
+    );
 
     if (shouldWriteAdminLoginLog) {
       await writeSecurityAuditLog(

@@ -153,6 +153,12 @@ function formatFirebaseAuthError(
   const rawMsg = (err instanceof Error ? err.message : String(err || '')).trim();
   const rawLower = rawMsg.toLowerCase();
 
+  if (rawLower === 'profile-sync-timeout') {
+    return lang === 'bn'
+      ? 'লগইন হয়েছে কিন্তু প্রোফাইল লোড হতে বেশি সময় লাগছে। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।'
+      : 'Signed in, but loading your profile timed out. Please check your connection and try again.';
+  }
+
   const effectiveCode =
     code ||
     (rawLower.includes('operation-not-allowed')
@@ -421,6 +427,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const wasSessionActiveRef = useRef(false);
 
   const publicAuthFlagsRef = useRef<PublicAuthFlags>(DEFAULT_PUBLIC_AUTH_FLAGS);
+
+  const syncUserProfileWithTimeout = (
+    input: Parameters<typeof syncUserProfile>[0],
+    timeoutMs = 15000
+  ): ReturnType<typeof syncUserProfile> => {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          reject(new Error('profile-sync-timeout'));
+        }
+      }, timeoutMs);
+      syncUserProfile(input).then(
+        (profile) => {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            resolve(profile);
+          }
+        },
+        (err) => {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            reject(err);
+          }
+        }
+      );
+    });
+  };
 
   // Unconditional pre-login subscription to zero-PII public auth feature flags
   useEffect(() => {
@@ -780,7 +817,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return;
         }
         try {
-          const profile = await syncUserProfile({
+          const profile = await syncUserProfileWithTimeout({
             uid: current.uid,
             displayName: current.displayName,
             email: current.email,
@@ -876,10 +913,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signInWithGoogle = async () => {
-    setLoading(true);
-    setAuthError(null);
+    // Check live-synced flags synchronously to preserve the WebView user-gesture needed for onCreateWindow popup
+    const flags = publicAuthFlagsRef.current;
     const lang = getActiveLanguage();
-    const flags = await getPublicAuthFlags();
+    setAuthError(null);
     if (flags.enableGoogleSignIn === false) {
       setLoading(false);
       setAuthError(
@@ -889,13 +926,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       );
       return;
     }
+    setLoading(true);
     explicitAuthInProgressRef.current = true;
     try {
       const res = await signInWithPopup(auth, googleProvider);
       if (res.user) {
         markPinSessionUnlocked(res.user.uid);
         setIsAppLocked(false);
-        const profile = await syncUserProfile({
+        const profile = await syncUserProfileWithTimeout({
           uid: res.user.uid,
           displayName: res.user.displayName,
           email: res.user.email,
@@ -985,7 +1023,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const phoneCheck = validateMobileNumber(phoneNumber, lang);
 
     try {
-      const flags = await getPublicAuthFlags();
+      const flags = publicAuthFlagsRef.current.updatedAt
+        ? publicAuthFlagsRef.current
+        : await getPublicAuthFlags();
       if (flags.allowNewSignups === false || flags.enableEmailPasswordSignIn === false) {
         throw new Error(
           lang === 'bn'
@@ -1029,7 +1069,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           markPinSessionUnlocked(res.user.uid);
           setIsAppLocked(false);
           await updateFirebaseProfile(res.user, { displayName: cleanName });
-          const profile = await syncUserProfile({
+          const profile = await syncUserProfileWithTimeout({
             uid: res.user.uid,
             displayName: cleanName,
             email: cleanEmail,
@@ -1101,7 +1141,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const cleanEmail = email.trim().toLowerCase();
 
     try {
-      const flags = await getPublicAuthFlags();
+      // Use live-synced flags immediately so email/password auth never hangs waiting on Firestore before signing in
+      const flags = publicAuthFlagsRef.current;
       const isSuperAdminEmail = cleanEmail === SUPER_ADMIN_EMAIL.toLowerCase();
       if (flags.enableEmailPasswordSignIn === false && !isSuperAdminEmail) {
         throw new Error(
@@ -1114,7 +1155,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (res.user) {
         markPinSessionUnlocked(res.user.uid);
         setIsAppLocked(false);
-        const profile = await syncUserProfile({
+        const profile = await syncUserProfileWithTimeout({
           uid: res.user.uid,
           displayName: res.user.displayName,
           email: cleanEmail,
@@ -1175,7 +1216,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     } catch (err: unknown) {
       console.warn('Email sign in error:', err);
-      setAuthError(formatFirebaseAuthError(err, 'signin', lang));
+      if (err instanceof Error && err.message === 'profile-sync-timeout') {
+        setAuthError(
+          lang === 'bn'
+            ? 'লগইন হয়েছে কিন্তু প্রোফাইল লোড হতে বেশি সময় লাগছে। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।'
+            : 'Signed in, but loading your profile timed out. Please check your connection and try again.'
+        );
+      } else {
+        setAuthError(formatFirebaseAuthError(err, 'signin', lang));
+      }
       throw err;
     } finally {
       explicitAuthInProgressRef.current = false;
@@ -1193,7 +1242,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       );
     }
 
-    const flags = await getPublicAuthFlags();
+    const flags = publicAuthFlagsRef.current.updatedAt
+      ? publicAuthFlagsRef.current
+      : await getPublicAuthFlags();
     if (!flags.enableMagicLinkLogin) {
       throw new Error(
         lang === 'bn'
@@ -1267,7 +1318,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     const targetEmail = (overrideEmail || storedEmail).trim().toLowerCase();
 
-    const flags = await getPublicAuthFlags();
+    const flags = publicAuthFlagsRef.current.updatedAt
+      ? publicAuthFlagsRef.current
+      : await getPublicAuthFlags();
     if (!flags.enableMagicLinkLogin) {
       pendingMagicLinkUrlRef.current = null;
       cleanMagicLinkUrlParams();
@@ -1310,7 +1363,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (res.user) {
         markPinSessionUnlocked(res.user.uid);
         setIsAppLocked(false);
-        const profile = await syncUserProfile({
+        const profile = await syncUserProfileWithTimeout({
           uid: res.user.uid,
           displayName: res.user.displayName,
           email: targetEmail,
