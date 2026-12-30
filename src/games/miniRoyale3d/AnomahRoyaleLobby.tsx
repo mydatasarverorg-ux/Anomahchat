@@ -37,10 +37,6 @@ import {
   type RoyaleTeamFormat,
 } from '../anomahRoyale/maps';
 import { MINI_WEAPONS, type MiniWeaponId } from '../miniRoyale/types';
-import {
-  updateGamePlayerLoadout,
-  updateGameRoomLobbySettings,
-} from '../../services/gamingService';
 import { playGameSound } from '../soundFx';
 import { generateInitialAvatarDataUrl } from '../../utils/avatarUtils';
 import { detectSoftwareGl } from './materials3d';
@@ -132,7 +128,9 @@ export function AnomahRoyaleLobby({
     if (mySeat.outfitId !== loadout.outfitId || mySeat.gunSkin !== loadout.gunSkin) {
       const saveRemote = onUpdateLoadout
         ? onUpdateLoadout(currentUser.userId, loadout.outfitId, loadout.gunSkin)
-        : updateGamePlayerLoadout(room, currentUser.userId, loadout.outfitId, loadout.gunSkin);
+        : import('../../services/gamingService').then((m) =>
+            m.updateGamePlayerLoadout(room, currentUser.userId, loadout.outfitId, loadout.gunSkin)
+          );
       void saveRemote.catch(() => {});
     }
     // Only sync on initial room mount
@@ -447,7 +445,9 @@ export function AnomahRoyaleLobby({
     playGameSound('click', soundEnabled);
     const saveRemote = onUpdateLoadout
       ? onUpdateLoadout(currentUser.userId, next.outfitId, next.gunSkin)
-      : updateGamePlayerLoadout(room, currentUser.userId, next.outfitId, next.gunSkin);
+      : import('../../services/gamingService').then((m) =>
+          m.updateGamePlayerLoadout(room, currentUser.userId, next.outfitId, next.gunSkin)
+        );
     void saveRemote.catch(() => {});
   };
 
@@ -471,7 +471,8 @@ export function AnomahRoyaleLobby({
       if (onUpdateLobbySettings) {
         await onUpdateLobbySettings(patch);
       } else {
-        await updateGameRoomLobbySettings(room, patch);
+        const m = await import('../../services/gamingService');
+        await m.updateGameRoomLobbySettings(room, patch);
       }
       playGameSound('click', soundEnabled);
     } finally {

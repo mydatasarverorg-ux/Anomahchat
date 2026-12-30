@@ -8,9 +8,30 @@ export default defineConfig(({ mode }) => {
   const isRoyale = mode === 'royale';
   return {
     base: './',
+    define: {
+      'import.meta.env.VITE_APP_EDITION': JSON.stringify(isRoyale ? 'royale' : 'messenger'),
+    },
     plugins: [
       react(),
       tailwindcss(),
+      ...(isRoyale
+        ? [
+            {
+              name: 'royale-html-title',
+              transformIndexHtml(html: string) {
+                return html
+                  .replace(
+                    /<title>.*?<\/title>/,
+                    '<title>Anomah Royale - 3D Battle Royale</title>'
+                  )
+                  .replace(
+                    /content="Anomah"/,
+                    'content="Anomah Royale"'
+                  );
+              },
+            },
+          ]
+        : []),
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [

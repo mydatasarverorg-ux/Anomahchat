@@ -85,14 +85,16 @@ jobs:
           fi
 
           # Now build standalone Anomah Royale Game-Only APK
+          rm -rf dist android/app/src/main/assets/public android/app/build/intermediates/assets
           npm run build:royale
           npx cap sync android
+          node -e "const fs=require('fs');const p='android/app/src/main/assets/capacitor.config.json';if(fs.existsSync(p)){const c=JSON.parse(fs.readFileSync(p,'utf8'));c.appId='com.mahimuhtasim.anomahroyale';c.appName='Anomah Royale';fs.writeFileSync(p,JSON.stringify(c,null,2));}"
           cd android
           if [ -n "$KEYSTORE_B64" ]; then
             export ANDROID_KEYSTORE_PATH="$(pwd)/release-keystore.jks"
-            ./gradlew assembleRoyaleRelease --no-daemon
+            ./gradlew assembleRoyaleRelease --no-daemon --rerun-tasks
           else
-            ./gradlew assembleRoyaleDebug --no-daemon
+            ./gradlew assembleRoyaleDebug --no-daemon --rerun-tasks
           fi
           cd ..
 

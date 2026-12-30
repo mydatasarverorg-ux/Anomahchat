@@ -20,7 +20,6 @@ import {
 } from 'lucide-react';
 import type { GameEngineProps } from '../../types/gaming';
 import { playGameSound } from '../soundFx';
-import { patchGameEngineFields } from '../../services/gamingService';
 import {
   ROYALE_MAPS,
   ROYALE_ROUTES,
@@ -371,7 +370,9 @@ export function AnomahRoyale3DGame({
     if (onPatchStateFields) {
       onPatchStateFields(fields).catch(() => {});
     } else {
-      patchGameEngineFields(room.id, stateVersionRef.current, fields).catch(() => {});
+      void import('../../services/gamingService')
+        .then((m) => m.patchGameEngineFields(room.id, stateVersionRef.current, fields))
+        .catch(() => {});
     }
   };
 

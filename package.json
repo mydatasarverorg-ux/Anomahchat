@@ -11,8 +11,8 @@
     "lint": "tsc --noEmit",
     "cap:sync": "cap sync",
     "build:apk": "vite build && cap sync",
-    "build:royale": "vite build --mode royale",
-    "build:royale:apk": "vite build --mode royale && cap sync android"
+    "build:royale": "VITE_APP_EDITION=royale vite build --mode royale",
+    "build:royale:apk": "VITE_APP_EDITION=royale vite build --mode royale && cap sync android"
   },
   "dependencies": {
     "@capacitor/core": "^8.5.3",

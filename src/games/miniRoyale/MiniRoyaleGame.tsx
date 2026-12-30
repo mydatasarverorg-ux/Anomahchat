@@ -11,7 +11,6 @@ import {
 } from 'lucide-react';
 import type { GameEngineProps } from '../../types/gaming';
 import { playGameSound } from '../soundFx';
-import { patchGameEngineFields } from '../../services/gamingService';
 import {
   ROYALE_MAPS,
   ROYALE_ROUTES,
@@ -346,7 +345,9 @@ export function MiniRoyaleGame({
     if (onPatchStateFields) {
       onPatchStateFields(fields).catch(() => {});
     } else {
-      patchGameEngineFields(room.id, stateVersionRef.current, fields).catch(() => {});
+      void import('../../services/gamingService')
+        .then((m) => m.patchGameEngineFields(room.id, stateVersionRef.current, fields))
+        .catch(() => {});
     }
   };
 
@@ -371,7 +372,9 @@ export function MiniRoyaleGame({
     if (onPatchStateFields) {
       onPatchStateFields(dotFields).catch(() => {});
     } else {
-      patchGameEngineFields(room.id, stateVersionRef.current, dotFields).catch(() => {});
+      void import('../../services/gamingService')
+        .then((m) => m.patchGameEngineFields(room.id, stateVersionRef.current, dotFields))
+        .catch(() => {});
     }
   };
 

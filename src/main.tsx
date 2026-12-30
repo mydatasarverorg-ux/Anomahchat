@@ -2,15 +2,19 @@ import { lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 
-const MessengerApp = lazy(() => import('./App.tsx'));
+const isRoyaleBuild = import.meta.env.VITE_APP_EDITION === 'royale';
+const isUrlRoyale =
+  typeof window !== 'undefined' &&
+  new URLSearchParams(window.location.search).get('mode') === 'royale';
+
 const StandaloneRoyaleApp = lazy(
   () => import('./games/standalone/StandaloneRoyaleApp.tsx')
 );
+const MessengerApp = isRoyaleBuild
+  ? null
+  : lazy(() => import('./App.tsx'));
 
-const isStandaloneEdition =
-  import.meta.env.VITE_APP_EDITION === 'royale' ||
-  (typeof window !== 'undefined' &&
-    new URLSearchParams(window.location.search).get('mode') === 'royale');
+const renderRoyale = isRoyaleBuild || isUrlRoyale || !MessengerApp;
 
 createRoot(document.getElementById('root')!).render(
   <Suspense
@@ -20,6 +24,6 @@ createRoot(document.getElementById('root')!).render(
       </div>
     }
   >
-    {isStandaloneEdition ? <StandaloneRoyaleApp /> : <MessengerApp />}
+    {renderRoyale || !MessengerApp ? <StandaloneRoyaleApp /> : <MessengerApp />}
   </Suspense>
 );

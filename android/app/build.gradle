@@ -25,6 +25,7 @@ android {
         royale {
             dimension "edition"
             applicationId "com.mahimuhtasim.anomahroyale"
+            versionNameSuffix "-Royale"
         }
     }
     signingConfigs {
