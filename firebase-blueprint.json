@@ -1487,9 +1487,167 @@
         }
       },
       "required": ["relayId", "status", "magicLinkUrl", "createdAtMs", "expiresAtMs"]
+    },
+    "GameCatalogItem": {
+      "title": "GameCatalogItem",
+      "description": "Admin-managed extensible game catalog slot connected to a registered game engine key",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "slug": { "type": "string", "maxLength": 64 },
+        "titleEn": { "type": "string", "maxLength": 80 },
+        "titleBn": { "type": "string", "maxLength": 80 },
+        "descriptionEn": { "type": "string", "maxLength": 400 },
+        "descriptionBn": { "type": "string", "maxLength": 400 },
+        "category": { "type": "string", "enum": ["board", "card", "trivia", "puzzle", "arcade", "strategy"] },
+        "coverImageUrl": { "type": "string", "maxLength": 500 },
+        "accentColor": { "type": "string", "maxLength": 9 },
+        "minPlayers": { "type": "number" },
+        "maxPlayers": { "type": "number" },
+        "supportsSoloBot": { "type": "boolean" },
+        "supportsSpectators": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "coming_soon", "maintenance", "disabled"] },
+        "sortOrder": { "type": "number" },
+        "engineKey": { "type": "string", "maxLength": 64 },
+        "rulesSummaryEn": { "type": "string", "maxLength": 600 },
+        "rulesSummaryBn": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 150 }
+      },
+      "required": ["id", "slug", "titleEn", "titleBn", "descriptionEn", "descriptionBn", "category", "accentColor", "minPlayers", "maxPlayers", "supportsSoloBot", "supportsSpectators", "status", "sortOrder", "engineKey", "createdAt", "updatedAt", "updatedBy"]
+    },
+    "GameRoomCode": {
+      "title": "GameRoomCode",
+      "description": "Six-character room code lookup index resolving directly to a game room ID",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 6, "pattern": "^[A-Z0-9]{6}$" },
+        "roomId": { "type": "string", "maxLength": 128 },
+        "gameId": { "type": "string", "maxLength": 64 },
+        "hostUid": { "type": "string", "maxLength": 128 },
+        "visibility": { "type": "string", "enum": ["public", "friends", "private"] },
+        "status": { "type": "string", "enum": ["waiting", "starting", "playing", "paused", "finished", "cancelled"] },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["code", "roomId", "gameId", "hostUid", "visibility", "status", "updatedAt"]
+    },
+    "GameRoom": {
+      "title": "GameRoom",
+      "description": "Real-time multiplayer lobby and live game state container",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "roomCode": { "type": "string", "maxLength": 6, "pattern": "^[A-Z0-9]{6}$" },
+        "gameId": { "type": "string", "maxLength": 64 },
+        "gameTitle": { "type": "string", "maxLength": 80 },
+        "engineKey": { "type": "string", "maxLength": 64 },
+        "hostUid": { "type": "string", "maxLength": 128 },
+        "hostName": { "type": "string", "maxLength": 80 },
+        "hostPhoto": { "type": "string", "maxLength": 2000 },
+        "visibility": { "type": "string", "enum": ["public", "friends", "private"] },
+        "status": { "type": "string", "enum": ["waiting", "starting", "playing", "paused", "finished", "cancelled"] },
+        "minPlayers": { "type": "number" },
+        "maxPlayers": { "type": "number" },
+        "playerIds": { "type": "array" },
+        "playerProfiles": { "type": "object" },
+        "invitedUids": { "type": "array" },
+        "currentTurnUid": { "type": "string", "maxLength": 128 },
+        "winnerUid": { "type": "string", "maxLength": 128 },
+        "winnerName": { "type": "string", "maxLength": 80 },
+        "roundNumber": { "type": "number" },
+        "stateVersion": { "type": "number" },
+        "gameState": { "type": "object" },
+        "settings": { "type": "object" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "startedAt": { "type": "string", "maxLength": 64 },
+        "finishedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "roomCode", "gameId", "gameTitle", "engineKey", "hostUid", "hostName", "visibility", "status", "minPlayers", "maxPlayers", "playerIds", "playerProfiles", "invitedUids", "roundNumber", "stateVersion", "gameState", "settings", "createdAt", "updatedAt"]
+    },
+    "GameRoomMessage": {
+      "title": "GameRoomMessage",
+      "description": "In-room lobby and match chat message restricted to room participants",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "roomId": { "type": "string", "maxLength": 128 },
+        "senderUid": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 80 },
+        "senderPhoto": { "type": "string", "maxLength": 2000 },
+        "text": { "type": "string", "maxLength": 500 },
+        "kind": { "type": "string", "enum": ["chat", "system"] },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "roomId", "senderUid", "senderName", "text", "kind", "createdAt"]
+    },
+    "GameInvite": {
+      "title": "GameInvite",
+      "description": "Real-time multiplayer room invitation between users",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "roomId": { "type": "string", "maxLength": 128 },
+        "roomCode": { "type": "string", "maxLength": 6, "pattern": "^[A-Z0-9]{6}$" },
+        "gameId": { "type": "string", "maxLength": 64 },
+        "gameTitle": { "type": "string", "maxLength": 80 },
+        "senderUid": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 80 },
+        "senderPhoto": { "type": "string", "maxLength": 2000 },
+        "recipientUid": { "type": "string", "maxLength": 128 },
+        "recipientName": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined", "expired", "cancelled"] },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "expiresAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "roomId", "roomCode", "gameId", "gameTitle", "senderUid", "senderName", "recipientUid", "recipientName", "status", "createdAt", "updatedAt", "expiresAt"]
+    },
+    "GameResult": {
+      "title": "GameResult",
+      "description": "Completed multiplayer match result record for history and stats",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "roomId": { "type": "string", "maxLength": 128 },
+        "gameId": { "type": "string", "maxLength": 64 },
+        "gameTitle": { "type": "string", "maxLength": 80 },
+        "participantIds": { "type": "array" },
+        "winnerUid": { "type": "string", "maxLength": 128 },
+        "winnerName": { "type": "string", "maxLength": 80 },
+        "scores": { "type": "object" },
+        "durationSec": { "type": "number" },
+        "completedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "roomId", "gameId", "gameTitle", "participantIds", "scores", "durationSec", "completedAt"]
     }
   },
   "firestore": {
+    "/games/{gameId}": {
+      "schema": "GameCatalogItem",
+      "description": "Admin-managed game catalog entries"
+    },
+    "/game_room_codes/{code}": {
+      "schema": "GameRoomCode",
+      "description": "Six-character room code lookup index (list disabled)"
+    },
+    "/game_rooms/{roomId}": {
+      "schema": "GameRoom",
+      "description": "Real-time multiplayer lobbies and active match states"
+    },
+    "/game_rooms/{roomId}/messages/{messageId}": {
+      "schema": "GameRoomMessage",
+      "description": "In-room chat messages gated by parent room playerIds"
+    },
+    "/game_invites/{inviteId}": {
+      "schema": "GameInvite",
+      "description": "Direct friend invitations to multiplayer game rooms"
+    },
+    "/game_history/{recordId}": {
+      "schema": "GameResult",
+      "description": "Completed match history and player score records"
+    },
     "/magic_link_relays/{relayId}": {
       "schema": "MagicLinkRelay",
       "description": "Short-lived zero-PII one-time approval relay docs for APK magic-link sign-in (list disabled)"

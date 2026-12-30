@@ -290,7 +290,9 @@ export interface AdminAuditLog {
     | 'update_user_overrides'
     | 'revoke_mail_handle'
     | 'delete_mail'
-    | 'delete_mail_reply';
+    | 'delete_mail_reply'
+    | 'manage_game_catalog'
+    | 'moderate_game_room';
   targetId?: string;
   targetName?: string;
   details: string;
@@ -309,6 +311,7 @@ export interface PlatformFeatureConfig {
   enableManualUpdateCheck: boolean;
   enablePwaInstallPrompt: boolean;
   showGlobalAnnouncements: boolean;
+  enableGamingZone: boolean;
 
   // 2. Anomah Mail (@anomah.me) Micro-Controls
   allowUserToUserMail: boolean;

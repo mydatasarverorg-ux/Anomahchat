@@ -75,7 +75,7 @@ export function isNativeApkApp(): boolean {
     if ((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } })?.Capacitor?.isNativePlatform?.()) return true;
     if (window.location.protocol === 'capacitor:' || window.location.protocol === 'ionic:') return true;
     const ua = window.navigator.userAgent.toLowerCase();
-    if (ua.includes('capacitor') || ua.includes('wv') || ua.includes('anomahchatapk')) return true;
+    if (ua.includes('capacitor') || ua.includes('anomahchatapk')) return true;
     if (window.location.search.includes('platform=apk')) return true;
   } catch {
     return false;

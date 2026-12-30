@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   MessageCircle,
   Mail,
+  Gamepad2,
   UserCheck,
   ScanLine,
   QrCode,
@@ -24,13 +25,15 @@ import { generateInitialAvatarDataUrl } from '../utils/avatarUtils';
 interface DesktopNavRailProps {
   displayUser: UserProfile | null;
   ghostUser?: UserProfile | null;
-  activeView: 'chats' | 'mail';
+  activeView: 'chats' | 'mail' | 'games';
   unreadMailCount?: number;
+  pendingGameInvitesCount?: number;
   pendingRequestsCount: number;
   deviceAttentionCount: number;
   canAccessAdminPanel: boolean;
   onFocusChats: () => void;
   onOpenMail: () => void;
+  onOpenGames?: () => void;
   onOpenRequests: () => void;
   onOpenQrScanner: () => void;
   onOpenShare: () => void;
@@ -86,11 +89,13 @@ export function DesktopNavRail({
   ghostUser,
   activeView,
   unreadMailCount = 0,
+  pendingGameInvitesCount = 0,
   pendingRequestsCount,
   deviceAttentionCount,
   canAccessAdminPanel,
   onFocusChats,
   onOpenMail,
+  onOpenGames,
   onOpenRequests,
   onOpenQrScanner,
   onOpenShare,
@@ -273,6 +278,30 @@ export function DesktopNavRail({
         <div className="w-7 h-px bg-slate-800/80 mb-1" />
 
         {orderedButtons.map((id) => renderTopButton(id))}
+
+        {!ghostUser && features.enableGamingZone && onOpenGames && (
+          <button
+            key="games"
+            type="button"
+            onClick={onOpenGames}
+            className={`relative w-full min-h-[46px] py-1.5 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition cursor-pointer ${
+              activeView === 'games'
+                ? 'bg-emerald-500/12 text-emerald-400'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800/70'
+            }`}
+            title={bn ? 'গেমিং জোন' : 'Gaming Zone'}
+          >
+            <Gamepad2 className="w-[19px] h-[19px]" />
+            <span className="text-[10px] font-semibold leading-none whitespace-nowrap">
+              {bn ? 'গেমস' : 'Games'}
+            </span>
+            {pendingGameInvitesCount > 0 && (
+              <span className="absolute top-1 right-2 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-slate-950 text-[9px] font-extrabold flex items-center justify-center shadow">
+                {pendingGameInvitesCount > 99 ? '99+' : pendingGameInvitesCount}
+              </span>
+            )}
+          </button>
+        )}
       </div>
 
       {/* Bottom Zone: Settings & User Profile */}

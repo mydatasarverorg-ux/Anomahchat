@@ -177,6 +177,16 @@ export function AdminFeatureControlsTab({
         kind: 'toggle',
         section: 'modules',
         group: bn ? 'মূল মডিউলসমূহ' : 'Core Modules',
+        key: 'enableGamingZone',
+        title: bn ? 'মাল্টিপ্লেয়ার গেমিং জোন' : 'Multiplayer Gaming Zone',
+        desc: bn
+          ? 'অফ করলে নেভিগেশন থেকে Games ট্যাব ও ইনভাইট বন্ধ থাকবে।'
+          : 'When off, hides the Games tab and room invites cleanly.',
+      },
+      {
+        kind: 'toggle',
+        section: 'modules',
+        group: bn ? 'মূল মডিউলসমূহ' : 'Core Modules',
         key: 'enableSupportDesk',
         title: bn ? 'ইন-অ্যাপ সাপোর্ট ডেস্ক' : 'In-App Support Desk',
         desc: bn ? 'সেটিংস ও মেনুতে Support অপশন চালু/বন্ধ।' : 'Allow users to send support tickets.',

@@ -12,6 +12,7 @@ import { MagicLinkApprovalModal } from './components/MagicLinkApprovalModal';
 import { Sidebar } from './components/Sidebar';
 import { DesktopNavRail } from './components/DesktopNavRail';
 import { MailWorkspace } from './components/MailWorkspace';
+import { GamingWorkspace } from './components/GamingWorkspace';
 import { AppLogo } from './components/AppLogo';
 import { ChatArea } from './components/ChatArea';
 import { NewChatModal } from './components/NewChatModal';
@@ -67,12 +68,15 @@ import {
   extractReadableFirestoreError,
 } from './services/adminService';
 import { subscribeToUserMails } from './services/mailService';
+import { subscribeToMyGameInvites } from './services/gamingService';
 import { subscribeToLatestRelease, type AppReleaseInfo } from './services/updateService';
 import { APP_VERSION, isUpdateAvailable, isNativeApkApp } from './utils/appVersion';
 import { validateMobileNumber } from './utils/phoneUtils';
 import { generateInitialAvatarDataUrl, isUserAccountDeleted } from './utils/avatarUtils';
 import type { AnomahMail, ChatRoom, CallSession, Friendship, UserProfile } from './types/chat';
+import type { GameInvite } from './types/gaming';
 import {
+  Gamepad2,
   Lock,
   Globe,
   Loader2,
@@ -626,7 +630,8 @@ function ChatDashboard({ user }: { user: UserProfile }) {
   const [chats, setChats] = useState<ChatRoom[]>([]);
   const [mails, setMails] = useState<AnomahMail[]>([]);
   const [friendships, setFriendships] = useState<Friendship[]>([]);
-  const [activeMainView, setActiveMainView] = useState<'chats' | 'mail'>('chats');
+  const [gameInvites, setGameInvites] = useState<GameInvite[]>([]);
+  const [activeMainView, setActiveMainView] = useState<'chats' | 'mail' | 'games'>('chats');
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [selectedChat, setSelectedChat] = useState<ChatRoom | null>(null);
   const [showNewChat, setShowNewChat] = useState(false);
@@ -777,9 +782,24 @@ function ChatDashboard({ user }: { user: UserProfile }) {
 
   useEffect(() => {
     if (!features.enableMailSystem) {
-      setActiveMainView('chats');
+      setActiveMainView((prev) => (prev === 'mail' ? 'chats' : prev));
     }
   }, [features.enableMailSystem]);
+
+  useEffect(() => {
+    if (!user.userId || ghostUser?.userId || !features.enableGamingZone) {
+      setGameInvites([]);
+      return;
+    }
+    const unsub = subscribeToMyGameInvites(user.userId, setGameInvites);
+    return () => unsub();
+  }, [user.userId, ghostUser?.userId, features.enableGamingZone]);
+
+  useEffect(() => {
+    if (!features.enableGamingZone || ghostUser?.userId) {
+      setActiveMainView((prev) => (prev === 'games' ? 'chats' : prev));
+    }
+  }, [features.enableGamingZone, ghostUser?.userId]);
 
   const unreadMailCount = useMemo(() => {
     const mailOwnerUid = ghostUser?.userId || user.userId;
@@ -1549,6 +1569,7 @@ function ChatDashboard({ user }: { user: UserProfile }) {
         ghostUser={ghostUser}
         activeView={activeMainView}
         unreadMailCount={unreadMailCount}
+        pendingGameInvitesCount={gameInvites.length}
         pendingRequestsCount={pendingRequestsCount}
         deviceAttentionCount={deviceAttentionCount}
         canAccessAdminPanel={canAccessAdminPanel}
@@ -1563,6 +1584,13 @@ function ChatDashboard({ user }: { user: UserProfile }) {
             setActiveChatId(null);
             setSelectedChat(null);
             setActiveMainView('mail');
+          }
+        }}
+        onOpenGames={() => {
+          if (!ghostUser && features.enableGamingZone) {
+            setActiveChatId(null);
+            setSelectedChat(null);
+            setActiveMainView('games');
           }
         }}
         onOpenRequests={() => {
@@ -1594,7 +1622,9 @@ function ChatDashboard({ user }: { user: UserProfile }) {
       {/* Sidebar + Mobile PWA Bottom Navigation: Visible on desktop, or on mobile when neither active chat nor mail workspace is opened */}
       <div
         className={`${
-          activeChat || (activeMainView === 'mail' && features.enableMailSystem)
+          activeChat ||
+          (activeMainView === 'mail' && features.enableMailSystem) ||
+          (activeMainView === 'games' && features.enableGamingZone && !ghostUser)
             ? 'hidden md:flex'
             : 'flex'
         } w-full md:w-auto h-full flex-col relative overflow-hidden`}
@@ -1667,15 +1697,22 @@ function ChatDashboard({ user }: { user: UserProfile }) {
         {(() => {
           const showMobileMail = features.enableMailSystem;
           const showMobileFriends = !ghostUser && features.enableFriendsSystem;
+          const showMobileGames = !ghostUser && features.enableGamingZone;
           const mobileOrder = normalizeNavButtonOrder(eventUiStudio.navButtonOrder).filter(
             (id) =>
               id === 'chats' ||
               (id === 'mail' && showMobileMail) ||
               (id === 'friends' && showMobileFriends)
           );
-          const totalTabs = mobileOrder.length + 1;
+          const totalTabs = mobileOrder.length + (showMobileGames ? 1 : 0) + 1;
           const gridColsClass =
-            totalTabs === 4 ? 'grid-cols-4' : totalTabs === 3 ? 'grid-cols-3' : 'grid-cols-2';
+            totalTabs === 5
+              ? 'grid-cols-5'
+              : totalTabs === 4
+              ? 'grid-cols-4'
+              : totalTabs === 3
+              ? 'grid-cols-3'
+              : 'grid-cols-2';
 
           const renderMobileBadge = (
             id: 'chats' | 'mail' | 'friends' | 'settings',
@@ -1813,6 +1850,34 @@ function ChatDashboard({ user }: { user: UserProfile }) {
                 return null;
               })}
 
+              {showMobileGames && (
+                <button
+                  key="games"
+                  type="button"
+                  title={language === 'bn' ? 'গেমিং জোন' : 'Gaming Zone'}
+                  onClick={() => {
+                    setActiveChatId(null);
+                    setSelectedChat(null);
+                    setActiveMainView('games');
+                  }}
+                  className={`relative min-h-[44px] h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer transition ${
+                    activeMainView === 'games'
+                      ? 'text-emerald-400'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Gamepad2 className="w-5 h-5" />
+                  <span className="text-[10px] font-semibold tracking-tight whitespace-nowrap">
+                    {language === 'bn' ? 'গেমস' : 'Games'}
+                  </span>
+                  {gameInvites.length > 0 && (
+                    <span className="absolute top-1.5 right-1/2 translate-x-4 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-slate-950 text-[9px] font-extrabold flex items-center justify-center shadow">
+                      {gameInvites.length > 99 ? '99+' : gameInvites.length}
+                    </span>
+                  )}
+                </button>
+              )}
+
               <button
                 type="button"
                 title={settingsTitle}
@@ -1877,6 +1942,13 @@ function ChatDashboard({ user }: { user: UserProfile }) {
             onCloseMobile={() => setActiveMainView('chats')}
             ghostUser={ghostUser}
             onExitGhostMode={handleExitGhostMode}
+          />
+        ) : activeMainView === 'games' && features.enableGamingZone && !ghostUser ? (
+          <GamingWorkspace
+            currentUser={user}
+            friendships={friendships}
+            pendingInvites={gameInvites}
+            onCloseMobile={() => setActiveMainView('chats')}
           />
         ) : (
           /* Clean Empty Conversation Canvas */
@@ -2262,10 +2334,13 @@ function MainContent() {
 
   if (initializing) {
     return (
-      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center text-white">
-        <Loader2 className="w-8 h-8 animate-spin text-emerald-400 mb-3" />
-        <span className="text-xs text-slate-400 tracking-wide">{t('connectingCloud')}</span>
-      </div>
+      <>
+        <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center text-white">
+          <Loader2 className="w-8 h-8 animate-spin text-emerald-400 mb-3" />
+          <span className="text-xs text-slate-400 tracking-wide">{t('connectingCloud')}</span>
+        </div>
+        <MagicLinkApprovalModal />
+      </>
     );
   }
 

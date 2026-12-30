@@ -116,6 +116,7 @@ import { AdminLogsTab } from './admin/AdminLogsTab';
 import { AdminBackupTab } from './admin/AdminBackupTab';
 import { AdminSupportTab } from './admin/AdminSupportTab';
 import { AdminFeatureControlsTab } from './admin/AdminFeatureControlsTab';
+import { AdminGamingTab } from './admin/AdminGamingTab';
 import { AdminEventStudioTab } from './admin/AdminEventStudioTab';
 import { AdminDesignAboutTab } from './admin/AdminDesignAboutTab';
 import { AdminModals } from './admin/AdminModals';
@@ -1364,6 +1365,10 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
       group: language === 'bn' ? 'সিস্টেম ও নীতি' : 'Controls & Policy',
       label: language === 'bn' ? 'ফিচার কন্ট্রোল' : 'Feature Controls',
     },
+    gaming: {
+      group: language === 'bn' ? 'সিস্টেম ও নীতি' : 'Controls & Policy',
+      label: language === 'bn' ? 'গেমিং জোন' : 'Gaming Zone',
+    },
     security_policy: {
       group: language === 'bn' ? 'সিস্টেম ও নীতি' : 'Controls & Policy',
       label: language === 'bn' ? 'সিকিউরিটি নীতি' : 'Security Policy',
@@ -1901,6 +1906,8 @@ export function AdminModal({ onClose, onEnterGhostMode }: AdminModalProps) {
               currentConfig={rawFeatures}
             />
           )}
+
+          {activeTab === 'gaming' && <AdminGamingTab language={language} />}
 
           {activeTab === 'event_studio' && (
             <AdminEventStudioTab language={language} />

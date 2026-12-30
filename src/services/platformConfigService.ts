@@ -61,6 +61,7 @@ export const DEFAULT_PLATFORM_FEATURE_CONFIG: PlatformFeatureConfig = {
   enableManualUpdateCheck: true,
   enablePwaInstallPrompt: true,
   showGlobalAnnouncements: true,
+  enableGamingZone: true,
 
   // 2. Anomah Mail (@anomah.me)
   allowUserToUserMail: true,
@@ -257,6 +258,7 @@ export function normalizePlatformFeatureConfig(
     enableManualUpdateCheck: clampBool(raw.enableManualUpdateCheck, d.enableManualUpdateCheck),
     enablePwaInstallPrompt: clampBool(raw.enablePwaInstallPrompt, d.enablePwaInstallPrompt),
     showGlobalAnnouncements: clampBool(raw.showGlobalAnnouncements, d.showGlobalAnnouncements),
+    enableGamingZone: clampBool(raw.enableGamingZone, d.enableGamingZone),
 
     allowUserToUserMail: clampBool(raw.allowUserToUserMail, d.allowUserToUserMail),
     allowMailAliases: clampBool(raw.allowMailAliases, d.allowMailAliases),

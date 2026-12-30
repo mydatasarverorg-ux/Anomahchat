@@ -829,7 +829,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'enableMailSystem', 'enableQrScanner', 'enableProfileShare', 'allowQrDownload', 'enableFriendsSystem',
           'enableSupportDesk', 'enableAboutPage', 'enableManualUpdateCheck', 'enablePwaInstallPrompt',
-          'showGlobalAnnouncements', 'allowUserToUserMail', 'allowMailAliases', 'maxMailAliasesPerUser',
+          'showGlobalAnnouncements', 'enableGamingZone', 'allowUserToUserMail', 'allowMailAliases', 'maxMailAliasesPerUser',
           'allowPrimaryMailChange', 'allowMailAttachments', 'maxMailAttachmentSizeMb', 'dailyMailSendLimit',
           'maxMailBodyLength', 'allowMailFromNonFriends', 'mailTrashAutoPurgeDays', 'reservedMailHandles',
           'allowImageSharing', 'allowImageDownload', 'allowVoiceNotes', 'maxVoiceNoteSeconds', 'allowMessageEdit',
@@ -848,6 +848,7 @@ service cloud.firestore {
           'updatedAt', 'updatedBy'
         ])
         && data.enableMailSystem is bool
+        && (!('enableGamingZone' in data) || data.enableGamingZone is bool)
         && (!('allowQrDownload' in data) || data.allowQrDownload is bool)
         && (!('allowImageDownload' in data) || data.allowImageDownload is bool)
         && (!('directorySearchScanLimit' in data) || (data.directorySearchScanLimit is number && data.directorySearchScanLimit >= 20 && data.directorySearchScanLimit <= 500))
@@ -2033,8 +2034,8 @@ service cloud.firestore {
         && data.expiresAtMs is number
         && data.expiresAtMs > data.createdAtMs
         && data.expiresAtMs <= data.createdAtMs + 900000
-        && data.expiresAtMs >= request.time.toMillis()
-        && data.expiresAtMs <= request.time.toMillis() + 900000;
+        && data.expiresAtMs >= request.time.toMillis() - 600000
+        && data.expiresAtMs <= request.time.toMillis() + 1800000;
     }
 
     function isValidMagicLinkRelayApprove(data, prev, relayId) {
@@ -2061,6 +2062,318 @@ service cloud.firestore {
         && isValidMagicLinkRelayApprove(incoming(), existing(), relayId)
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'magicLinkUrl', 'approvedAtMs']);
       allow delete: if isValidRelayId(relayId);
+    }
+
+    // 8G. Extensible Multiplayer Gaming Zone Environment
+    function isValidGameRoomCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[A-Z0-9]{6}$');
+    }
+
+    function isValidGameCatalogItem(data, gameId) {
+      return data.keys().hasAll([
+          'id', 'slug', 'titleEn', 'titleBn', 'descriptionEn', 'descriptionBn',
+          'category', 'accentColor', 'minPlayers', 'maxPlayers',
+          'supportsSoloBot', 'supportsSpectators', 'status', 'sortOrder',
+          'engineKey', 'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'slug', 'titleEn', 'titleBn', 'descriptionEn', 'descriptionBn',
+          'category', 'coverImageUrl', 'accentColor', 'minPlayers', 'maxPlayers',
+          'supportsSoloBot', 'supportsSpectators', 'status', 'sortOrder',
+          'engineKey', 'rulesSummaryEn', 'rulesSummaryBn',
+          'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.id is string && data.id == gameId && data.id.size() <= 64
+        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 64
+        && data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 80
+        && data.titleBn is string && data.titleBn.size() >= 1 && data.titleBn.size() <= 80
+        && data.descriptionEn is string && data.descriptionEn.size() <= 400
+        && data.descriptionBn is string && data.descriptionBn.size() <= 400
+        && data.category in ['board', 'card', 'trivia', 'puzzle', 'arcade', 'strategy']
+        && (!('coverImageUrl' in data) || (data.coverImageUrl is string && data.coverImageUrl.size() <= 500 && data.coverImageUrl.matches('^https://.*')))
+        && isHexColor(data.accentColor)
+        && data.minPlayers is number && data.minPlayers >= 1 && data.minPlayers <= 12
+        && data.maxPlayers is number && data.maxPlayers >= data.minPlayers && data.maxPlayers <= 12
+        && data.supportsSoloBot is bool
+        && data.supportsSpectators is bool
+        && data.status in ['active', 'coming_soon', 'maintenance', 'disabled']
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 999
+        && data.engineKey is string && data.engineKey.size() >= 1 && data.engineKey.size() <= 64
+        && (!('rulesSummaryEn' in data) || (data.rulesSummaryEn is string && data.rulesSummaryEn.size() <= 600))
+        && (!('rulesSummaryBn' in data) || (data.rulesSummaryBn is string && data.rulesSummaryBn.size() <= 600))
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64
+        && data.updatedBy is string && data.updatedBy.size() <= 150;
+    }
+
+    function isValidGameRoomCodeDoc(data, code) {
+      return data.keys().hasAll(['code', 'roomId', 'gameId', 'hostUid', 'visibility', 'status', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'roomId', 'gameId', 'hostUid', 'visibility', 'status', 'updatedAt'])
+        && data.code is string && data.code == code && isValidGameRoomCode(data.code)
+        && data.roomId is string && isValidId(data.roomId)
+        && data.gameId is string && data.gameId.size() >= 1 && data.gameId.size() <= 64
+        && data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128
+        && data.visibility in ['public', 'friends', 'private']
+        && data.status in ['waiting', 'starting', 'playing', 'paused', 'finished', 'cancelled']
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidGameRoom(data, roomId) {
+      return data.keys().hasAll([
+          'id', 'roomCode', 'gameId', 'gameTitle', 'engineKey', 'hostUid', 'hostName',
+          'visibility', 'status', 'minPlayers', 'maxPlayers', 'playerIds', 'playerProfiles',
+          'invitedUids', 'roundNumber', 'stateVersion', 'gameState', 'settings',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'roomCode', 'gameId', 'gameTitle', 'engineKey', 'hostUid', 'hostName', 'hostPhoto',
+          'visibility', 'status', 'minPlayers', 'maxPlayers', 'playerIds', 'playerProfiles',
+          'invitedUids', 'currentTurnUid', 'winnerUid', 'winnerName', 'roundNumber', 'stateVersion',
+          'gameState', 'settings', 'createdAt', 'updatedAt', 'startedAt', 'finishedAt'
+        ])
+        && data.id is string && data.id == roomId && data.id.size() <= 128
+        && isValidGameRoomCode(data.roomCode)
+        && data.gameId is string && data.gameId.size() >= 1 && data.gameId.size() <= 64
+        && data.gameTitle is string && data.gameTitle.size() >= 1 && data.gameTitle.size() <= 80
+        && data.engineKey is string && data.engineKey.size() >= 1 && data.engineKey.size() <= 64
+        && data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128
+        && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 80
+        && (!('hostPhoto' in data) || (data.hostPhoto is string && data.hostPhoto.size() <= 2000))
+        && data.visibility in ['public', 'friends', 'private']
+        && data.status in ['waiting', 'starting', 'playing', 'paused', 'finished', 'cancelled']
+        && data.minPlayers is number && data.minPlayers >= 1 && data.minPlayers <= 12
+        && data.maxPlayers is number && data.maxPlayers >= data.minPlayers && data.maxPlayers <= 12
+        && data.playerIds is list && data.playerIds.size() <= 12 && (data.playerIds.size() == 0 || data.playerIds[0] is string)
+        && data.playerProfiles is map && data.playerProfiles.size() <= 12
+        && data.invitedUids is list && data.invitedUids.size() <= 20 && (data.invitedUids.size() == 0 || data.invitedUids[0] is string)
+        && (!('currentTurnUid' in data) || (data.currentTurnUid is string && data.currentTurnUid.size() <= 128))
+        && (!('winnerUid' in data) || (data.winnerUid is string && data.winnerUid.size() <= 128))
+        && (!('winnerName' in data) || (data.winnerName is string && data.winnerName.size() <= 80))
+        && data.roundNumber is number && data.roundNumber >= 1 && data.roundNumber <= 1000
+        && data.stateVersion is number && data.stateVersion >= 1 && data.stateVersion <= 100000
+        && data.gameState is map && data.gameState.size() <= 100
+        && data.settings is map
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64
+        && (!('startedAt' in data) || (data.startedAt is string && data.startedAt.size() <= 64))
+        && (!('finishedAt' in data) || (data.finishedAt is string && data.finishedAt.size() <= 64));
+    }
+
+    function isValidGameRoomMessage(data, roomId, messageId) {
+      return data.keys().hasAll(['id', 'roomId', 'senderUid', 'senderName', 'text', 'kind', 'createdAt'])
+        && data.keys().hasOnly(['id', 'roomId', 'senderUid', 'senderName', 'senderPhoto', 'text', 'kind', 'createdAt'])
+        && data.id is string && data.id == messageId && data.id.size() <= 128
+        && data.roomId is string && data.roomId == roomId
+        && data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80
+        && (!('senderPhoto' in data) || (data.senderPhoto is string && data.senderPhoto.size() <= 2000))
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
+        && data.kind in ['chat', 'system']
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidGameInvite(data, inviteId) {
+      return data.keys().hasAll([
+          'id', 'roomId', 'roomCode', 'gameId', 'gameTitle', 'senderUid', 'senderName',
+          'recipientUid', 'recipientName', 'status', 'createdAt', 'updatedAt', 'expiresAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'roomId', 'roomCode', 'gameId', 'gameTitle', 'senderUid', 'senderName', 'senderPhoto',
+          'recipientUid', 'recipientName', 'status', 'createdAt', 'updatedAt', 'expiresAt'
+        ])
+        && data.id is string && data.id == inviteId && data.id.size() <= 128
+        && data.roomId is string && isValidId(data.roomId)
+        && isValidGameRoomCode(data.roomCode)
+        && data.gameId is string && data.gameId.size() >= 1 && data.gameId.size() <= 64
+        && data.gameTitle is string && data.gameTitle.size() >= 1 && data.gameTitle.size() <= 80
+        && data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80
+        && (!('senderPhoto' in data) || (data.senderPhoto is string && data.senderPhoto.size() <= 2000))
+        && data.recipientUid is string && data.recipientUid.size() >= 1 && data.recipientUid.size() <= 128
+        && data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 80
+        && data.status in ['pending', 'accepted', 'declined', 'expired', 'cancelled']
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64
+        && data.expiresAt is string && data.expiresAt.size() <= 64;
+    }
+
+    function isValidGameResult(data, recordId) {
+      return data.keys().hasAll(['id', 'roomId', 'gameId', 'gameTitle', 'participantIds', 'scores', 'durationSec', 'completedAt'])
+        && data.keys().hasOnly(['id', 'roomId', 'gameId', 'gameTitle', 'participantIds', 'winnerUid', 'winnerName', 'scores', 'durationSec', 'completedAt'])
+        && data.id is string && data.id == recordId && data.id.size() <= 128
+        && data.roomId is string && isValidId(data.roomId)
+        && data.gameId is string && data.gameId.size() >= 1 && data.gameId.size() <= 64
+        && data.gameTitle is string && data.gameTitle.size() >= 1 && data.gameTitle.size() <= 80
+        && data.participantIds is list && data.participantIds.size() >= 1 && data.participantIds.size() <= 12 && data.participantIds[0] is string
+        && (!('winnerUid' in data) || (data.winnerUid is string && data.winnerUid.size() <= 128))
+        && (!('winnerName' in data) || (data.winnerName is string && data.winnerName.size() <= 80))
+        && data.scores is map && data.scores.size() <= 12
+        && data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 864000
+        && data.completedAt is string && data.completedAt.size() <= 64;
+    }
+
+    match /games/{gameId} {
+      allow get: if isValidId(gameId) && (isSignedIn() || isAdmin());
+      allow list: if isSignedIn() || isAdmin();
+      allow create: if isAdmin() && isValidId(gameId) && isValidGameCatalogItem(incoming(), gameId);
+      allow update: if isAdmin() && isValidId(gameId) && isValidGameCatalogItem(incoming(), gameId)
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(gameId);
+    }
+
+    match /game_room_codes/{code} {
+      allow list: if false;
+      allow get: if isSignedIn() && isValidGameRoomCode(code);
+      allow create: if isSignedIn() && isCallerNotBanned() && isValidGameRoomCode(code)
+        && isValidGameRoomCodeDoc(incoming(), code)
+        && incoming().hostUid == request.auth.uid;
+      allow update: if isValidGameRoomCode(code) && isValidGameRoomCodeDoc(incoming(), code) && (
+        isAdmin() ||
+        (isSignedIn() && isCallerNotBanned()
+          && existing().hostUid == request.auth.uid
+          && incoming().hostUid == existing().hostUid
+          && incoming().roomId == existing().roomId)
+      );
+      allow delete: if isValidGameRoomCode(code) && (
+        isAdmin() || (isSignedIn() && existing().hostUid == request.auth.uid)
+      );
+    }
+
+    match /game_rooms/{roomId} {
+      allow get: if isValidId(roomId) && (isSignedIn() || isAdmin());
+      allow list: if isAdmin() || (
+        isSignedIn() && (
+          existing().visibility == 'public' ||
+          request.auth.uid in existing().playerIds ||
+          request.auth.uid in existing().invitedUids ||
+          existing().hostUid == request.auth.uid
+        )
+      );
+      allow create: if isSignedIn() && isCallerNotBanned() && isValidId(roomId)
+        && isValidGameRoom(incoming(), roomId)
+        && incoming().hostUid == request.auth.uid
+        && incoming().status == 'waiting'
+        && incoming().playerIds.size() == 1
+        && incoming().playerIds[0] == request.auth.uid;
+      allow update: if isValidId(roomId) && isValidGameRoom(incoming(), roomId) && (
+        isAdmin() ||
+        (isSignedIn() && isCallerNotBanned()
+          && incoming().id == existing().id
+          && incoming().roomCode == existing().roomCode
+          && incoming().gameId == existing().gameId
+          && incoming().hostUid == existing().hostUid
+          && incoming().createdAt == existing().createdAt
+          && !(existing().status in ['finished', 'cancelled'])
+          && (
+            // Host full lobby/match control
+            (existing().hostUid == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'playerIds', 'playerProfiles', 'invitedUids',
+                'currentTurnUid', 'winnerUid', 'winnerName', 'roundNumber',
+                'stateVersion', 'gameState', 'settings', 'startedAt', 'finishedAt', 'updatedAt'
+              ])) ||
+            // Player joins a waiting room (can only append themselves, honoring maxPlayers)
+            (existing().status == 'waiting'
+              && !(request.auth.uid in existing().playerIds)
+              && request.auth.uid in incoming().playerIds
+              && incoming().playerIds.hasAll(existing().playerIds)
+              && incoming().playerIds.size() == existing().playerIds.size() + 1
+              && incoming().playerIds.size() <= existing().maxPlayers
+              && (existing().visibility in ['public', 'private'] || request.auth.uid in existing().invitedUids)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['playerIds', 'playerProfiles', 'updatedAt'])) ||
+            // Player toggles own ready state in waiting lobby
+            (existing().status == 'waiting'
+              && request.auth.uid in existing().playerIds
+              && incoming().diff(existing()).affectedKeys().hasOnly(['playerProfiles', 'updatedAt'])) ||
+            // Player leaves room (can only remove themselves)
+            (request.auth.uid in existing().playerIds
+              && request.auth.uid != existing().hostUid
+              && !(request.auth.uid in incoming().playerIds)
+              && existing().playerIds.hasAll(incoming().playerIds)
+              && incoming().playerIds.size() == existing().playerIds.size() - 1
+              && incoming().diff(existing()).affectedKeys().hasOnly(['playerIds', 'playerProfiles', 'updatedAt'])) ||
+            // Active player commits a move or finish during playing match
+            (existing().status == 'playing'
+              && request.auth.uid in existing().playerIds
+              && incoming().stateVersion >= existing().stateVersion
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'gameState', 'stateVersion', 'currentTurnUid', 'roundNumber',
+                'playerProfiles', 'status', 'winnerUid', 'winnerName', 'finishedAt', 'updatedAt'
+              ]))
+          ))
+      );
+      allow delete: if isValidId(roomId) && (
+        isAdmin() || (isSignedIn() && existing().hostUid == request.auth.uid)
+      );
+
+      match /messages/{messageId} {
+        allow get, list: if isValidId(roomId) && (
+          isAdmin() ||
+          (isSignedIn() && request.auth.uid in get(/databases/$(database)/documents/game_rooms/$(roomId)).data.playerIds)
+        );
+        allow create: if isValidId(roomId) && isValidId(messageId)
+          && isValidGameRoomMessage(incoming(), roomId, messageId) && (
+            isAdmin() ||
+            (isSignedIn() && isCallerNotBanned()
+              && request.auth.uid in get(/databases/$(database)/documents/game_rooms/$(roomId)).data.playerIds
+              && (
+                (incoming().kind == 'chat' && incoming().senderUid == request.auth.uid) ||
+                (incoming().kind == 'system' && incoming().senderUid == 'system')
+              ))
+          );
+        allow update: if isAdmin() && isValidId(roomId) && isValidId(messageId)
+          && isValidGameRoomMessage(incoming(), roomId, messageId);
+        allow delete: if isAdmin() && isValidId(roomId) && isValidId(messageId);
+      }
+    }
+
+    match /game_invites/{inviteId} {
+      allow get: if isValidId(inviteId) && (
+        isAdmin() ||
+        (isSignedIn() && (existing().senderUid == request.auth.uid || existing().recipientUid == request.auth.uid))
+      );
+      allow list: if isAdmin() || (
+        isSignedIn() && (existing().senderUid == request.auth.uid || existing().recipientUid == request.auth.uid)
+      );
+      allow create: if isSignedIn() && isCallerNotBanned() && isValidId(inviteId)
+        && isValidGameInvite(incoming(), inviteId)
+        && incoming().senderUid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().recipientUid != request.auth.uid;
+      allow update: if isValidId(inviteId) && isValidGameInvite(incoming(), inviteId) && (
+        isAdmin() ||
+        (isSignedIn() && isCallerNotBanned()
+          && incoming().id == existing().id
+          && incoming().roomId == existing().roomId
+          && incoming().roomCode == existing().roomCode
+          && incoming().senderUid == existing().senderUid
+          && incoming().recipientUid == existing().recipientUid
+          && incoming().createdAt == existing().createdAt
+          && existing().status == 'pending'
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          && (
+            (request.auth.uid == existing().recipientUid && incoming().status in ['accepted', 'declined']) ||
+            (request.auth.uid == existing().senderUid && incoming().status == 'cancelled')
+          ))
+      );
+      allow delete: if isValidId(inviteId) && (
+        isAdmin() ||
+        (isSignedIn() && (existing().senderUid == request.auth.uid || existing().recipientUid == request.auth.uid))
+      );
+    }
+
+    match /game_history/{recordId} {
+      allow get: if isValidId(recordId) && (
+        isAdmin() || (isSignedIn() && request.auth.uid in existing().participantIds)
+      );
+      allow list: if isAdmin() || (
+        isSignedIn() && request.auth.uid in existing().participantIds
+      );
+      allow create: if isSignedIn() && isCallerNotBanned() && isValidId(recordId)
+        && isValidGameResult(incoming(), recordId)
+        && request.auth.uid in incoming().participantIds
+        && exists(/databases/$(database)/documents/game_rooms/$(incoming().roomId));
+      allow update, delete: if isAdmin() && isValidId(recordId);
     }
 
     // 9. Connection verification probe

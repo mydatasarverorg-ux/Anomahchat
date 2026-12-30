@@ -1,6 +1,7 @@
 import {
   FileText,
   Flag,
+  Gamepad2,
   HardDrive,
   KeyRound,
   LayoutDashboard,
@@ -31,6 +32,7 @@ export type AdminTabId =
   | 'support'
   | 'reports'
   | 'feature_controls'
+  | 'gaming'
   | 'event_studio'
   | 'design_about'
   | 'announcements'
@@ -135,6 +137,11 @@ export function AdminSidebar({
           id: 'feature_controls',
           label: bn ? 'ফিচার কন্ট্রোল' : 'Feature Controls',
           icon: Sliders,
+        },
+        {
+          id: 'gaming',
+          label: bn ? 'গেমিং জোন' : 'Gaming Zone',
+          icon: Gamepad2,
         },
         {
           id: 'security_policy',

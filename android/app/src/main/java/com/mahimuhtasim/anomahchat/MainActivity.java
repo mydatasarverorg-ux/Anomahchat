@@ -11,6 +11,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.media.AudioAttributes;
@@ -91,6 +92,7 @@ public class MainActivity extends BridgeActivity {
     private long activeDownloadId = -1;
     private String activeExpectedSha256 = "";
     private PermissionRequest pendingWebPermissionRequest = null;
+    private boolean gameLandscapeActive = false;
 
     private boolean isAllowedReleaseUrl(String url) {
         if (url == null) return false;
@@ -860,6 +862,7 @@ public class MainActivity extends BridgeActivity {
                 webView.addJavascriptInterface(new AndroidNotificationInterface(), "AndroidNotifications");
                 webView.addJavascriptInterface(new AndroidDownloaderInterface(), "AndroidDownloader");
                 webView.addJavascriptInterface(new AndroidThemeInterface(), "AndroidTheme");
+                webView.addJavascriptInterface(new AndroidDisplayInterface(), "AndroidDisplay");
             }
             handleNotificationIntent(getIntent());
             handleDeepLinkIntent(getIntent());
@@ -936,6 +939,51 @@ public class MainActivity extends BridgeActivity {
         @android.webkit.JavascriptInterface
         public void setSystemBarTheme(final String hexColor, final boolean isLight) {
             runOnUiThread(() -> applySystemBarTheme(hexColor, isLight, true));
+        }
+    }
+
+    private void applyGameLandscapeMode(final boolean landscape) {
+        gameLandscapeActive = landscape;
+        try {
+            if (landscape) {
+                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            } else {
+                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+            }
+            Window window = getWindow();
+            if (window != null) {
+                if (landscape) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                }
+                WindowInsetsControllerCompat insetsController =
+                        WindowCompat.getInsetsController(window, window.getDecorView());
+                if (insetsController != null) {
+                    insetsController.setSystemBarsBehavior(
+                            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    );
+                    if (landscape) {
+                        insetsController.hide(WindowInsetsCompat.Type.systemBars());
+                    } else {
+                        insetsController.show(WindowInsetsCompat.Type.systemBars());
+                    }
+                }
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    private class AndroidDisplayInterface {
+        @android.webkit.JavascriptInterface
+        public boolean isAvailable() {
+            return true;
+        }
+
+        @android.webkit.JavascriptInterface
+        public void setGameLandscape(final boolean landscape) {
+            runOnUiThread(() -> applyGameLandscapeMode(landscape));
         }
     }
 
@@ -1257,6 +1305,13 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
+        if (gameLandscapeActive) {
+            try {
+                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                gameLandscapeActive = false;
+            } catch (Exception ignored) {
+            }
+        }
         super.onDestroy();
         if (downloadCompleteReceiver != null) {
             try {
