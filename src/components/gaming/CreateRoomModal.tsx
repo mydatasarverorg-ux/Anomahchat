@@ -381,7 +381,7 @@ export function CreateRoomModal({
               <div className="space-y-2">
                 <span className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
                   <MapIcon className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>{bn ? 'ম্যাপ নির্বাচন করুন (৪টি)' : 'Select Map (4)'}</span>
+                  <span>{bn ? 'ম্যাপ নির্বাচন করুন (৭টি)' : 'Select Map (7)'}</span>
                 </span>
                 <div className="grid grid-cols-2 gap-2">
                   {ROYALE_MAP_LIST.map((m) => {

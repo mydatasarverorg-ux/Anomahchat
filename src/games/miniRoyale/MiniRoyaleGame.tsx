@@ -110,6 +110,7 @@ export function MiniRoyaleGame({
   isSpectator,
   soundEnabled,
   isCssRotated = false,
+  onPatchStateFields,
   onFinishMatch,
   onLeaveRoom,
 }: GameEngineProps) {
@@ -341,9 +342,12 @@ export function MiniRoyaleGame({
 
     lastSelfSyncRef.current = now;
     me.updatedAt = now;
-    patchGameEngineFields(room.id, stateVersionRef.current, {
-      [`gameState.players.${currentUser.userId}`]: { ...me },
-    }).catch(() => {});
+    const fields = { [`gameState.players.${currentUser.userId}`]: { ...me } };
+    if (onPatchStateFields) {
+      onPatchStateFields(fields).catch(() => {});
+    } else {
+      patchGameEngineFields(room.id, stateVersionRef.current, fields).catch(() => {});
+    }
   };
 
   const pushHostWorldPatch = (force = false) => {
@@ -364,7 +368,11 @@ export function MiniRoyaleGame({
         dotFields[`gameState.players.${id}`] = { ...f };
       }
     }
-    patchGameEngineFields(room.id, stateVersionRef.current, dotFields).catch(() => {});
+    if (onPatchStateFields) {
+      onPatchStateFields(dotFields).catch(() => {});
+    } else {
+      patchGameEngineFields(room.id, stateVersionRef.current, dotFields).catch(() => {});
+    }
   };
 
   const finishWithWinner = (

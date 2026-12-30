@@ -93,6 +93,7 @@ public class MainActivity extends BridgeActivity {
     private String activeExpectedSha256 = "";
     private PermissionRequest pendingWebPermissionRequest = null;
     private boolean gameLandscapeActive = false;
+    private LanMultiplayerBridge lanBridge = null;
 
     private boolean isAllowedReleaseUrl(String url) {
         if (url == null) return false;
@@ -863,6 +864,8 @@ public class MainActivity extends BridgeActivity {
                 webView.addJavascriptInterface(new AndroidDownloaderInterface(), "AndroidDownloader");
                 webView.addJavascriptInterface(new AndroidThemeInterface(), "AndroidTheme");
                 webView.addJavascriptInterface(new AndroidDisplayInterface(), "AndroidDisplay");
+                lanBridge = new LanMultiplayerBridge(MainActivity.this, webView);
+                webView.addJavascriptInterface(lanBridge, "AnomahLanBridge");
             }
             handleNotificationIntent(getIntent());
             handleDeepLinkIntent(getIntent());
@@ -1311,6 +1314,13 @@ public class MainActivity extends BridgeActivity {
                 gameLandscapeActive = false;
             } catch (Exception ignored) {
             }
+        }
+        if (lanBridge != null) {
+            try {
+                lanBridge.cleanup();
+            } catch (Exception ignored) {
+            }
+            lanBridge = null;
         }
         super.onDestroy();
         if (downloadCompleteReceiver != null) {

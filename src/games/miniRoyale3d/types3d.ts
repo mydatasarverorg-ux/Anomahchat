@@ -1,12 +1,22 @@
 import type { RoyaleMapId } from '../anomahRoyale/maps';
 import { ROYALE_MAPS } from '../anomahRoyale/maps';
-import { mulberry32 } from '../miniRoyale/types';
 
-/** Playable 3D island dimensions (centered at X=0, Z=0 spanning [-160, +160]). */
-export const W3_SIZE = 320;
+function mulberry32Local(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Playable 3D island dimensions (centered at X=0, Z=0 spanning [-320, +320] = 4x larger!). */
+export const W3_SIZE = 640;
 export const W3_HALF = W3_SIZE / 2;
 /** Extended terrain skirt / ocean extends out to horizon so there is never an empty void. */
-export const W3_OCEAN_SIZE = 1100;
+export const W3_OCEAN_SIZE = 1800;
 export const W3_WATER_LEVEL = -1.6;
 
 export const W3_PLAYER_RADIUS = 0.72;
@@ -19,6 +29,7 @@ export const W3_SPRINT_MULT = 1.38;
 export const W3_DASH_SPEED = 39;
 
 export type W3GraphicsQuality = 'low' | 'high';
+export type W3VehicleKind = 'jeep' | 'buggy' | 'coupe';
 
 export interface W3Collider {
   id: string;
@@ -41,9 +52,11 @@ export interface W3Building {
   d: number;
   h: number;
   rotY: number;
-  style: 'depot' | 'house' | 'bunker' | 'ruin' | 'warehouse';
-  roofStyle: 'flat' | 'gable' | 'parapet';
+  style: 'depot' | 'house' | 'bunker' | 'ruin' | 'warehouse' | 'hangar';
+  roofStyle: 'flat' | 'gable' | 'parapet' | 'arch';
   tint: number;
+  /** Open back doorway as well for flank routes in larger buildings */
+  backDoor: boolean;
 }
 
 export interface W3Container {
@@ -55,6 +68,7 @@ export interface W3Container {
   h: number;
   color: number;
   rot90: boolean;
+  openEnds: 'both' | 'front' | 'closed';
 }
 
 export interface W3Watchtower {
@@ -120,6 +134,14 @@ export interface W3Bridge {
   deckY: number;
 }
 
+export interface W3VehicleSpawn {
+  id: string;
+  kind: W3VehicleKind;
+  x: number;
+  z: number;
+  rotY: number;
+}
+
 export interface W3WorldLayout {
   mapId: RoyaleMapId;
   seed: number;
@@ -141,29 +163,29 @@ export interface W3WorldLayout {
 
 export function stateToWorldX(sx: number, mapW: number): number {
   const safeW = mapW > 0 ? mapW : 1280;
-  return (sx / safeW - 0.5) * (W3_SIZE - 26);
+  return (sx / safeW - 0.5) * (W3_SIZE - 36);
 }
 
 export function stateToWorldZ(sy: number, mapH: number): number {
   const safeH = mapH > 0 ? mapH : 720;
-  return (sy / safeH - 0.5) * (W3_SIZE - 26);
+  return (sy / safeH - 0.5) * (W3_SIZE - 36);
 }
 
 export function worldToStateX(wx: number, mapW: number): number {
   const safeW = mapW > 0 ? mapW : 1280;
-  const n = wx / (W3_SIZE - 26) + 0.5;
+  const n = wx / (W3_SIZE - 36) + 0.5;
   return Math.max(0, Math.min(safeW, Math.round(n * safeW * 10) / 10));
 }
 
 export function worldToStateY(wz: number, mapH: number): number {
   const safeH = mapH > 0 ? mapH : 720;
-  const n = wz / (W3_SIZE - 26) + 0.5;
+  const n = wz / (W3_SIZE - 36) + 0.5;
   return Math.max(0, Math.min(safeH, Math.round(n * safeH * 10) / 10));
 }
 
 export function stateRadiusToWorld(r: number, mapW: number): number {
   const safeW = mapW > 0 ? mapW : 1280;
-  return (r / safeW) * (W3_SIZE - 26);
+  return (r / safeW) * (W3_SIZE - 36);
 }
 
 // ---------- Shared Smooth Heightfield (Rendering + Physics + Props) ----------
@@ -203,7 +225,7 @@ function fbm(x: number, z: number, seed: number): number {
 
 export function riverCenterZ(x: number, seed: number): number {
   const phase = (seed % 97) * 0.1;
-  return Math.sin(x * 0.022 + phase) * 24 + 14;
+  return Math.sin(x * 0.013 + phase) * 44 + 22;
 }
 
 /** Distance from point (x,z) to nearest horizontal/vertical road segment. */
@@ -227,14 +249,14 @@ export function distToRoad(x: number, z: number, roads: W3RoadSegment[]): number
 export function getMapRoads(mapId: RoyaleMapId): W3RoadSegment[] {
   const theme = ROYALE_MAPS[mapId] || ROYALE_MAPS.valley;
   const pts = theme.landmarks.map((l) => ({
-    x: (l.nx - 0.5) * (W3_SIZE - 56),
-    z: (l.ny - 0.5) * (W3_SIZE - 56),
+    x: (l.nx - 0.5) * (W3_SIZE - 84),
+    z: (l.ny - 0.5) * (W3_SIZE - 84),
   }));
   const roads: W3RoadSegment[] = [];
-  // Main highway cross through center landmark
-  roads.push({ x1: -W3_HALF + 8, z1: 0, x2: W3_HALF - 8, z2: 0, width: 9.5 });
-  roads.push({ x1: 0, z1: -W3_HALF + 8, x2: 0, z2: W3_HALF - 8, width: 9.5 });
-  // Ring road connecting outer landmarks
+  // Main highway cross through center of giant 640x640 island
+  roads.push({ x1: -W3_HALF + 20, z1: 0, x2: W3_HALF - 20, z2: 0, width: 11.5 });
+  roads.push({ x1: 0, z1: -W3_HALF + 20, x2: 0, z2: W3_HALF - 20, width: 11.5 });
+  // Ring highway connecting outer 6 landmarks
   for (let i = 1; i < pts.length; i++) {
     const next = i === pts.length - 1 ? 1 : i + 1;
     roads.push({
@@ -242,19 +264,34 @@ export function getMapRoads(mapId: RoyaleMapId): W3RoadSegment[] {
       z1: pts[i].z,
       x2: pts[next].x,
       z2: pts[next].z,
-      width: 7.2,
+      width: 9.2,
+    });
+  }
+  // Radial connector spokes so drivers can cut rapidly from center to compounds
+  for (let i = 1; i < pts.length; i += 2) {
+    roads.push({
+      x1: pts[0].x,
+      z1: pts[0].z,
+      x2: pts[i].x,
+      z2: pts[i].z,
+      width: 8.2,
     });
   }
   return roads;
 }
 
 export function mapHasRiver(mapId: RoyaleMapId): boolean {
-  return mapId === 'valley' || mapId === 'snow';
+  return (
+    mapId === 'valley' ||
+    mapId === 'snow' ||
+    mapId === 'caldera' ||
+    mapId === 'jungle'
+  );
 }
 
 /**
  * Deterministic ground elevation used identically by the 3D terrain mesh,
- * props, buildings, players, bots, and projectiles so nothing floats or clips.
+ * props, buildings, vehicles, players, bots, and projectiles so nothing floats or clips.
  */
 export function groundHeightAt(
   x: number,
@@ -267,73 +304,99 @@ export function groundHeightAt(
   const rEdge = Math.max(Math.abs(x), Math.abs(z));
   const radial = Math.hypot(x, z);
 
-  // Smooth natural island base terrain
+  // Smooth natural island base terrain per biome
   let h: number;
   if (mapId === 'harbor') {
-    // Mostly flat concrete dockyard with outer elevated perimeter
-    h = 0.25 + fbm(x * 0.011, z * 0.011, seed) * 0.7;
+    h = 0.35 + fbm(x * 0.0085, z * 0.0085, seed) * 0.9;
+  } else if (mapId === 'airfield') {
+    // Broad flat concrete runway apron near center + gentle grassy hills around perimeter
+    h = fbm(x * 0.009, z * 0.009, seed) * 4.5 + 1.3;
+    const onMainStrip = Math.abs(z) < 34 && Math.abs(x) < 238;
+    const onCrossStrip = Math.abs(x) < 26 && Math.abs(z) < 170;
+    if (onMainStrip || onCrossStrip) {
+      const dx = onMainStrip ? Math.max(0, Math.abs(z) - 22) / 12 : Math.max(0, Math.abs(x) - 16) / 10;
+      const smooth = Math.min(1, dx);
+      h = 1.1 + (h - 1.1) * smooth * smooth;
+    }
+  } else if (mapId === 'caldera') {
+    // Dramatic obsidian basalt highlands + raised outer caldera rim
+    const rimLift = Math.max(0, (radial - 185) / 115) * 9.5;
+    h = fbm(x * 0.0095, z * 0.0095, seed) * 8.2 + 2.2 + rimLift;
+  } else if (mapId === 'jungle') {
+    // Lush rolling delta with mossy ancient ruins plateaus
+    h = fbm(x * 0.011, z * 0.011, seed) * 5.2 + 1.25;
   } else if (mapId === 'dunes') {
-    // Sweeping desert sand dunes
-    const dune = Math.sin(x * 0.032 + z * 0.02 + seed * 0.01) * 2.4;
-    h = dune + fbm(x * 0.012, z * 0.012, seed) * 4.8 + 1.4;
+    const dune = Math.sin(x * 0.022 + z * 0.015 + seed * 0.01) * 3.2;
+    h = dune + fbm(x * 0.0095, z * 0.0095, seed) * 5.4 + 1.6;
   } else if (mapId === 'snow') {
-    // Glacial rolling ridges
-    h = fbm(x * 0.013, z * 0.013, seed) * 7.8 + 2.1;
+    h = fbm(x * 0.01, z * 0.01, seed) * 8.8 + 2.3;
   } else {
-    // Lush green valley rolling hills
-    h = fbm(x * 0.0125, z * 0.0125, seed) * 6.4 + 1.5;
+    h = fbm(x * 0.0095, z * 0.0095, seed) * 7.2 + 1.6;
   }
 
   // Gently flatten landmark compound pads so buildings sit solidly flush
   for (let i = 0; i < theme.landmarks.length; i++) {
     const lm = theme.landmarks[i];
-    const lx = (lm.nx - 0.5) * (W3_SIZE - 56);
-    const lz = (lm.ny - 0.5) * (W3_SIZE - 56);
+    const lx = (lm.nx - 0.5) * (W3_SIZE - 84);
+    const lz = (lm.ny - 0.5) * (W3_SIZE - 84);
     const d = Math.hypot(x - lx, z - lz);
-    const padR = i === 0 ? 28 : 22;
-    if (d < padR + 18) {
-      const t = Math.max(0, Math.min(1, (d - padR) / 18));
+    const padR = i === 0 ? 44 : 34;
+    if (d < padR + 24) {
+      const t = Math.max(0, Math.min(1, (d - padR) / 24));
       const smooth = t * t * (3 - 2 * t);
-      const target = mapId === 'harbor' ? 0.3 : i === 0 ? 1.4 : 1.0;
+      const target =
+        mapId === 'harbor'
+          ? 0.35
+          : mapId === 'airfield'
+          ? 1.1
+          : mapId === 'caldera'
+          ? 2.1
+          : i === 0
+          ? 1.5
+          : 1.1;
       h = target + (h - target) * smooth;
     }
   }
 
-  // Smooth river channel cutting across Valley & Snow maps
+  // Smooth river / lava channel cutting across Valley, Snow, Caldera & Jungle maps
   if (mapHasRiver(mapId)) {
     const rz = riverCenterZ(x, seed);
     const dRiver = Math.abs(z - rz);
-    if (dRiver < 16) {
-      const t = Math.max(0, Math.min(1, (dRiver - 6.5) / 9.5));
+    if (dRiver < 19) {
+      const t = Math.max(0, Math.min(1, (dRiver - 8.0) / 11.0));
       const smooth = t * t * (3 - 2 * t);
-      const riverBed = W3_WATER_LEVEL - 2.1;
+      const riverBed = W3_WATER_LEVEL - 2.3;
       h = riverBed + (h - riverBed) * smooth;
     }
-    // Bridge deck over the river on main N-S road (x near 0) & E-W crossings
-    if (includeBridge && dRiver < 14 && (Math.abs(x) < 5.6 || Math.abs(x + 86) < 4.5 || Math.abs(x - 86) < 4.5)) {
-      return 1.25;
+    // Wide reinforced bridges for infantry & vehicles across main crossings
+    if (
+      includeBridge &&
+      dRiver < 16 &&
+      (Math.abs(x) < 6.8 || Math.abs(x + 170) < 5.5 || Math.abs(x - 170) < 5.5)
+    ) {
+      return 1.35;
     }
   }
 
-  // Desert Oasis depression
+  // Desert Oasis depression on Dunes
   if (mapId === 'dunes') {
-    const ox = -68;
-    const oz = -66;
+    const ox = -138;
+    const oz = -132;
     const dOasis = Math.hypot(x - ox, z - oz);
-    if (dOasis < 26) {
-      const t = Math.max(0, Math.min(1, (dOasis - 11) / 15));
+    if (dOasis < 36) {
+      const t = Math.max(0, Math.min(1, (dOasis - 15) / 21));
       const smooth = t * t * (3 - 2 * t);
-      h = W3_WATER_LEVEL - 1.2 + (h - (W3_WATER_LEVEL - 1.2)) * smooth;
+      h = W3_WATER_LEVEL - 1.3 + (h - (W3_WATER_LEVEL - 1.3)) * smooth;
     }
   }
 
-  // Keep playable island nicely above water, sloping gracefully into sea outside 156 units
-  if (rEdge > W3_HALF - 6) {
-    const out = Math.min(1, (rEdge - (W3_HALF - 6)) / 32);
+  // Keep playable 640x640 island nicely above water, sloping into sea outside ±308 units
+  if (rEdge > W3_HALF - 12) {
+    const out = Math.min(1, (rEdge - (W3_HALF - 12)) / 42);
     const smooth = out * out * (3 - 2 * out);
-    h = h * (1 - smooth) + (W3_WATER_LEVEL - 3.6) * smooth;
-  } else if (radial < 140 && mapId !== 'dunes' && !mapHasRiver(mapId)) {
-    h = Math.max(0.1, h);
+    h = h * (1 - smooth) + (W3_WATER_LEVEL - 3.8) * smooth;
+  } else if (radial < 290 && mapId !== 'dunes' && !mapHasRiver(mapId)) {
+    h = Math.max(0.15, h);
   }
 
   return h;
@@ -343,13 +406,13 @@ export function groundHeightAt(
 
 export function generate3DWorldLayout(seed: number, mapId: RoyaleMapId): W3WorldLayout {
   const theme = ROYALE_MAPS[mapId] || ROYALE_MAPS.valley;
-  const rng = mulberry32(seed + mapId.charCodeAt(0) * 137 + 19);
+  const rng = mulberry32Local(seed + mapId.charCodeAt(0) * 137 + 19);
   const roads = getMapRoads(mapId);
   const hasRiver = mapHasRiver(mapId);
 
   const landmarks: W3Landmark[] = theme.landmarks.map((l) => ({
-    x: (l.nx - 0.5) * (W3_SIZE - 56),
-    z: (l.ny - 0.5) * (W3_SIZE - 56),
+    x: (l.nx - 0.5) * (W3_SIZE - 84),
+    z: (l.ny - 0.5) * (W3_SIZE - 84),
     en: l.en,
     bn: l.bn,
   }));
@@ -364,11 +427,257 @@ export function generate3DWorldLayout(seed: number, mapId: RoyaleMapId): W3World
   const colliders: W3Collider[] = [];
   const bridges: W3Bridge[] = [];
 
+  const footprints: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [];
+
   const pushCollider = (c: W3Collider) => {
     colliders.push(c);
   };
 
-  const overlapsCollider = (x: number, z: number, hw: number, hd: number, pad = 2.6): boolean => {
+  const pushFootprint = (minX: number, maxX: number, minZ: number, maxZ: number) => {
+    footprints.push({ minX, maxX, minZ, maxZ });
+  };
+
+  /** Emit hollow walk-in (or drive-through for wide hangars!) building colliders. */
+  const addBuildingColliders = (b: W3Building, baseY: number) => {
+    const wallT = 0.46;
+    const doorHalf =
+      b.w >= 20 ? Math.min(4.2, b.w * 0.22) : Math.min(1.45, Math.max(1.15, b.w * 0.16));
+    const minX = b.x - b.w / 2;
+    const maxX = b.x + b.w / 2;
+    const minZ = b.z - b.d / 2;
+    const maxZ = b.z + b.d / 2;
+    const wallTop = baseY + b.h;
+    const floorTop = baseY + 0.08;
+
+    pushFootprint(minX, maxX, minZ, maxZ);
+
+    pushCollider({
+      id: `${b.id}_floor`,
+      minX,
+      maxX,
+      minZ,
+      maxZ,
+      baseY: baseY - 1.2,
+      topY: floorTop,
+      kind: 'building',
+    });
+
+    pushCollider({
+      id: `${b.id}_wL`,
+      minX,
+      maxX: minX + wallT,
+      minZ,
+      maxZ,
+      baseY,
+      topY: wallTop,
+      kind: 'building',
+    });
+    pushCollider({
+      id: `${b.id}_wR`,
+      minX: maxX - wallT,
+      maxX,
+      minZ,
+      maxZ,
+      baseY,
+      topY: wallTop,
+      kind: 'building',
+    });
+
+    pushCollider({
+      id: `${b.id}_wFL`,
+      minX,
+      maxX: b.x - doorHalf,
+      minZ: maxZ - wallT,
+      maxZ,
+      baseY,
+      topY: wallTop,
+      kind: 'building',
+    });
+    pushCollider({
+      id: `${b.id}_wFR`,
+      minX: b.x + doorHalf,
+      maxX,
+      minZ: maxZ - wallT,
+      maxZ,
+      baseY,
+      topY: wallTop,
+      kind: 'building',
+    });
+
+    if (b.backDoor) {
+      pushCollider({
+        id: `${b.id}_wBL`,
+        minX,
+        maxX: b.x - doorHalf,
+        minZ,
+        maxZ: minZ + wallT,
+        baseY,
+        topY: wallTop,
+        kind: 'building',
+      });
+      pushCollider({
+        id: `${b.id}_wBR`,
+        minX: b.x + doorHalf,
+        maxX,
+        minZ,
+        maxZ: minZ + wallT,
+        baseY,
+        topY: wallTop,
+        kind: 'building',
+      });
+    } else {
+      pushCollider({
+        id: `${b.id}_wB`,
+        minX,
+        maxX,
+        minZ,
+        maxZ: minZ + wallT,
+        baseY,
+        topY: wallTop,
+        kind: 'building',
+      });
+    }
+
+    pushCollider({
+      id: `${b.id}_roof`,
+      minX: minX - 0.2,
+      maxX: maxX + 0.2,
+      minZ: minZ - 0.2,
+      maxZ: maxZ + 0.2,
+      baseY: wallTop - 0.15,
+      topY: wallTop + 0.45,
+      kind: 'building',
+    });
+  };
+
+  /** Emit walk-through shipping container colliders (open tunnel or one-end open). */
+  const addContainerColliders = (ct: W3Container, baseY: number) => {
+    const wallT = 0.28;
+    const minX = ct.x - ct.w / 2;
+    const maxX = ct.x + ct.w / 2;
+    const minZ = ct.z - ct.d / 2;
+    const maxZ = ct.z + ct.d / 2;
+    const topY = baseY + ct.h;
+
+    pushFootprint(minX, maxX, minZ, maxZ);
+
+    if (ct.openEnds === 'closed') {
+      pushCollider({
+        id: ct.id,
+        minX,
+        maxX,
+        minZ,
+        maxZ,
+        baseY,
+        topY,
+        kind: 'container',
+      });
+      return;
+    }
+
+    pushCollider({
+      id: `${ct.id}_floor`,
+      minX,
+      maxX,
+      minZ,
+      maxZ,
+      baseY: baseY - 0.8,
+      topY: baseY + 0.14,
+      kind: 'container',
+    });
+
+    if (ct.rot90) {
+      pushCollider({
+        id: `${ct.id}_sL`,
+        minX,
+        maxX: minX + wallT,
+        minZ,
+        maxZ,
+        baseY,
+        topY,
+        kind: 'container',
+      });
+      pushCollider({
+        id: `${ct.id}_sR`,
+        minX: maxX - wallT,
+        maxX,
+        minZ,
+        maxZ,
+        baseY,
+        topY,
+        kind: 'container',
+      });
+      if (ct.openEnds === 'front') {
+        pushCollider({
+          id: `${ct.id}_back`,
+          minX,
+          maxX,
+          minZ,
+          maxZ: minZ + wallT,
+          baseY,
+          topY,
+          kind: 'container',
+        });
+      }
+    } else {
+      pushCollider({
+        id: `${ct.id}_sT`,
+        minX,
+        maxX,
+        minZ,
+        maxZ: minZ + wallT,
+        baseY,
+        topY,
+        kind: 'container',
+      });
+      pushCollider({
+        id: `${ct.id}_sB`,
+        minX,
+        maxX,
+        minZ: maxZ - wallT,
+        maxZ,
+        baseY,
+        topY,
+        kind: 'container',
+      });
+      if (ct.openEnds === 'front') {
+        pushCollider({
+          id: `${ct.id}_back`,
+          minX,
+          maxX: minX + wallT,
+          minZ,
+          maxZ,
+          baseY,
+          topY,
+          kind: 'container',
+        });
+      }
+    }
+
+    pushCollider({
+      id: `${ct.id}_roof`,
+      minX,
+      maxX,
+      minZ,
+      maxZ,
+      baseY: topY - 0.14,
+      topY: topY + 0.1,
+      kind: 'container',
+    });
+  };
+
+  const overlapsCollider = (x: number, z: number, hw: number, hd: number, pad = 2.8): boolean => {
+    for (let i = 0; i < footprints.length; i++) {
+      const f = footprints[i];
+      if (
+        x - hw - pad < f.maxX &&
+        x + hw + pad > f.minX &&
+        z - hd - pad < f.maxZ &&
+        z + hd + pad > f.minZ
+      ) {
+        return true;
+      }
+    }
     for (let i = 0; i < colliders.length; i++) {
       const c = colliders[i];
       if (
@@ -384,29 +693,35 @@ export function generate3DWorldLayout(seed: number, mapId: RoyaleMapId): W3World
   };
 
   const isInWater = (x: number, z: number): boolean => {
-    if (Math.abs(x) > W3_HALF - 12 || Math.abs(z) > W3_HALF - 12) return true;
+    if (Math.abs(x) > W3_HALF - 18 || Math.abs(z) > W3_HALF - 18) return true;
     const h = groundHeightAt(x, z, mapId, seed, false);
-    return h < W3_WATER_LEVEL + 0.45;
+    return h < W3_WATER_LEVEL + 0.55;
   };
 
   // Bridges across river
   if (hasRiver) {
-    const bridgeXs = [0, -86, 86];
+    const bridgeXs = [0, -170, 170];
     for (const bx of bridgeXs) {
       bridges.push({
         x: bx,
         z: riverCenterZ(bx, seed),
-        w: bx === 0 ? 11.4 : 8.6,
-        d: 26,
-        deckY: 1.25,
+        w: bx === 0 ? 13.6 : 11.0,
+        d: 32,
+        deckY: 1.35,
       });
     }
   }
 
-  // Color palette per biome for architecture
+  // Architecture color palette per biome
   const buildingTints =
     mapId === 'harbor'
       ? [0x334155, 0x1e293b, 0x3f4e63, 0x2c3b4f]
+      : mapId === 'airfield'
+      ? [0x4b5563, 0x374151, 0x64748b, 0x52525b]
+      : mapId === 'caldera'
+      ? [0x3a2e2c, 0x4b3832, 0x292524, 0x573b30]
+      : mapId === 'jungle'
+      ? [0x78716c, 0x6b705c, 0x847a68, 0x5c6b54]
       : mapId === 'dunes'
       ? [0xc29563, 0xb0804f, 0xd4ab78, 0x9c6e42]
       : mapId === 'snow'
@@ -416,104 +731,110 @@ export function generate3DWorldLayout(seed: number, mapId: RoyaleMapId): W3World
   const containerColors =
     mapId === 'harbor'
       ? [0x0284c7, 0xea580c, 0x059669, 0x475569, 0xb91c1c, 0xd97706]
+      : mapId === 'airfield'
+      ? [0x3f6212, 0x475569, 0xb45309, 0x1e293b]
+      : mapId === 'caldera'
+      ? [0x44403c, 0x9a3412, 0x57534e, 0xb91c1c]
       : [0x334155, 0x0f766e, 0x9a3412, 0x3f6212];
 
-  // 1. Place rich Landmark Compounds (buildings + containers + watchtowers + crates + sandbags)
+  // 1. Place rich Landmark Compounds (2-3 enterable buildings + watchtowers + sandbags + crates)
   landmarks.forEach((lm, idx) => {
     const isCenter = idx === 0;
     const baseY = groundHeightAt(lm.x, lm.z, mapId, seed, false);
 
-    // Center signature structure
     if (isCenter) {
-      if (mapId === 'harbor') {
-        const w = 18;
-        const d = 10;
-        const h = 6.2;
-        buildings.push({
+      if (mapId === 'airfield') {
+        // Massive Central Drive-Through Military Hangar!
+        const hangar: W3Building = {
           id: `lm_main_${idx}`,
           x: lm.x,
-          z: lm.z - 12,
-          w,
-          d,
-          h,
+          z: lm.z - 22,
+          w: 24,
+          d: 15,
+          h: 8.2,
+          rotY: 0,
+          style: 'hangar',
+          roofStyle: 'arch',
+          tint: buildingTints[0],
+          backDoor: true,
+        };
+        buildings.push(hangar);
+        addBuildingColliders(hangar, groundHeightAt(hangar.x, hangar.z, mapId, seed, false));
+      } else if (mapId === 'harbor') {
+        const bObj: W3Building = {
+          id: `lm_main_${idx}`,
+          x: lm.x,
+          z: lm.z - 16,
+          w: 20,
+          d: 12.5,
+          h: 6.8,
           rotY: 0,
           style: 'warehouse',
           roofStyle: 'flat',
           tint: buildingTints[0],
-        });
-        pushCollider({
-          id: `lm_main_${idx}`,
-          minX: lm.x - w / 2,
-          maxX: lm.x + w / 2,
-          minZ: lm.z - 12 - d / 2,
-          maxZ: lm.z - 12 + d / 2,
-          baseY,
-          topY: baseY + h,
-          kind: 'building',
-        });
+          backDoor: true,
+        };
+        buildings.push(bObj);
+        addBuildingColliders(bObj, baseY);
       } else {
-        const w = 14;
-        const d = 10;
-        const h = mapId === 'snow' ? 6.5 : 5.8;
-        buildings.push({
+        const bObj: W3Building = {
           id: `lm_main_${idx}`,
           x: lm.x,
-          z: lm.z - 11,
-          w,
-          d,
-          h,
+          z: lm.z - 15,
+          w: 16,
+          d: 11.5,
+          h: mapId === 'snow' || mapId === 'caldera' ? 6.8 : 6.0,
           rotY: 0,
-          style: mapId === 'dunes' ? 'ruin' : mapId === 'snow' ? 'bunker' : 'depot',
-          roofStyle: mapId === 'valley' ? 'gable' : 'parapet',
+          style:
+            mapId === 'dunes' || mapId === 'jungle'
+              ? 'ruin'
+              : mapId === 'snow' || mapId === 'caldera'
+              ? 'bunker'
+              : 'depot',
+          roofStyle: mapId === 'valley' || mapId === 'jungle' ? 'gable' : 'parapet',
           tint: buildingTints[0],
-        });
-        pushCollider({
-          id: `lm_main_${idx}`,
-          minX: lm.x - w / 2,
-          maxX: lm.x + w / 2,
-          minZ: lm.z - 11 - d / 2,
-          maxZ: lm.z - 11 + d / 2,
-          baseY,
-          topY: baseY + h,
-          kind: 'building',
-        });
+          backDoor: true,
+        };
+        buildings.push(bObj);
+        addBuildingColliders(bObj, baseY);
       }
 
       // Guard watchtower on center plaza corner
-      const tx = lm.x + 17;
-      const tz = lm.z + 11;
-      towers.push({ id: `tower_c`, x: tx, z: tz, h: 9.2 });
+      const tx = lm.x + 24;
+      const tz = lm.z + 18;
+      const ty = groundHeightAt(tx, tz, mapId, seed, false);
+      towers.push({ id: `tower_c`, x: tx, z: tz, h: 9.6 });
       pushCollider({
         id: 'tower_c',
         minX: tx - 2.1,
         maxX: tx + 2.1,
         minZ: tz - 2.1,
         maxZ: tz + 2.1,
-        baseY: groundHeightAt(tx, tz, mapId, seed, false),
-        topY: groundHeightAt(tx, tz, mapId, seed, false) + 9.2,
+        baseY: ty,
+        topY: ty + 9.6,
         kind: 'tower',
       });
 
-      // Flanking cover sandbags & crates
       sandbags.push(
-        { x: lm.x - 11, z: lm.z + 7, len: 6.5, rotY: 0.25 },
-        { x: lm.x + 9, z: lm.z + 14, len: 6.5, rotY: -0.2 }
+        { x: lm.x - 16, z: lm.z + 12, len: 7.5, rotY: 0.25 },
+        { x: lm.x + 14, z: lm.z + 21, len: 7.5, rotY: -0.2 }
       );
     } else {
-      // Outer compound buildings (2 per landmark!)
+      // Outer compounds (2 buildings each across 6 outer landmarks!)
       const bCount = 2;
       for (let b = 0; b < bCount; b++) {
-        const ang = (b * Math.PI) + rng() * 0.6;
-        const dist = 12 + rng() * 6;
+        const ang = b * Math.PI + rng() * 0.7;
+        const dist = 16 + rng() * 10;
         const bx = lm.x + Math.cos(ang) * dist;
         const bz = lm.z + Math.sin(ang) * dist;
-        if (isInWater(bx, bz)) continue;
-        const w = 9 + rng() * 5;
-        const d = 7 + rng() * 4;
-        const h = 4.6 + rng() * 2.2;
-        if (overlapsCollider(bx, bz, w / 2, d / 2, 3.5)) continue;
+        if (isInWater(bx, bz) || distToRoad(bx, bz, roads) < 3.5) continue;
+        const isHangar = mapId === 'airfield' && b === 0 && idx % 2 === 1;
+        const w = isHangar ? 21 : 10 + rng() * 5;
+        const d = isHangar ? 13 : 8 + rng() * 4.2;
+        const h = isHangar ? 7.6 : 5.0 + rng() * 2.0;
+        if (overlapsCollider(bx, bz, w / 2, d / 2, 4.0)) continue;
         const by = groundHeightAt(bx, bz, mapId, seed, false);
-        buildings.push({
+        const bObj: W3Building = {
           id: `lm_${idx}_b_${b}`,
           x: bx,
           z: bz,
@@ -521,36 +842,36 @@ export function generate3DWorldLayout(seed: number, mapId: RoyaleMapId): W3World
           d,
           h,
           rotY: 0,
-          style:
-            mapId === 'dunes'
-              ? 'ruin'
-              : mapId === 'snow'
-              ? 'bunker'
-              : mapId === 'harbor'
-              ? 'warehouse'
-              : 'house',
-          roofStyle: mapId === 'valley' ? (b === 0 ? 'gable' : 'flat') : 'parapet',
+          style: isHangar
+            ? 'hangar'
+            : mapId === 'dunes' || mapId === 'jungle'
+            ? 'ruin'
+            : mapId === 'snow' || mapId === 'caldera'
+            ? 'bunker'
+            : mapId === 'harbor' || mapId === 'airfield'
+            ? 'warehouse'
+            : 'house',
+          roofStyle: isHangar
+            ? 'arch'
+            : mapId === 'valley' || mapId === 'jungle'
+            ? b === 0
+              ? 'gable'
+              : 'flat'
+            : 'parapet',
           tint: buildingTints[(idx + b) % buildingTints.length],
-        });
-        pushCollider({
-          id: `lm_${idx}_b_${b}`,
-          minX: bx - w / 2,
-          maxX: bx + w / 2,
-          minZ: bz - d / 2,
-          maxZ: bz + d / 2,
-          baseY: by,
-          topY: by + h,
-          kind: 'building',
-        });
+          backDoor: w > 11,
+        };
+        buildings.push(bObj);
+        addBuildingColliders(bObj, by);
       }
 
-      // Watchtower on 2 of the outer landmarks
-      if (idx === 1 || idx === 3) {
-        const tx = lm.x + (idx === 1 ? -15 : 15);
-        const tz = lm.z + (idx === 1 ? 14 : -13);
-        if (!isInWater(tx, tz) && !overlapsCollider(tx, tz, 2.5, 2.5, 2)) {
+      // Watchtower on 4 of the outer landmarks
+      if (idx === 1 || idx === 2 || idx === 4 || idx === 5) {
+        const tx = lm.x + (idx % 2 === 0 ? 22 : -22);
+        const tz = lm.z + (idx < 3 ? 20 : -19);
+        if (!isInWater(tx, tz) && !overlapsCollider(tx, tz, 2.5, 2.5, 2.5)) {
           const ty = groundHeightAt(tx, tz, mapId, seed, false);
-          towers.push({ id: `tower_${idx}`, x: tx, z: tz, h: 8.6 });
+          towers.push({ id: `tower_${idx}`, x: tx, z: tz, h: 9.0 });
           pushCollider({
             id: `tower_${idx}`,
             minX: tx - 2.0,
@@ -558,21 +879,21 @@ export function generate3DWorldLayout(seed: number, mapId: RoyaleMapId): W3World
             minZ: tz - 2.0,
             maxZ: tz + 2.0,
             baseY: ty,
-            topY: ty + 8.6,
+            topY: ty + 9.0,
             kind: 'tower',
           });
         }
       }
     }
 
-    // Nearby supply crates around each compound
-    for (let k = 0; k < 3; k++) {
+    // Supply crates around each compound
+    for (let k = 0; k < 4; k++) {
       const a = rng() * Math.PI * 2;
-      const dist = 7 + rng() * 14;
+      const dist = 10 + rng() * 18;
       const cx = lm.x + Math.cos(a) * dist;
       const cz = lm.z + Math.sin(a) * dist;
-      if (isInWater(cx, cz) || overlapsCollider(cx, cz, 1.5, 1.5, 1.8)) continue;
-      const s = 1.6 + rng() * 0.8;
+      if (isInWater(cx, cz) || overlapsCollider(cx, cz, 1.5, 1.5, 2.0)) continue;
+      const s = 1.65 + rng() * 0.85;
       const h = 1.5 + rng() * 0.7;
       const cy = groundHeightAt(cx, cz, mapId, seed, false);
       crates.push({ id: `crate_lm_${idx}_${k}`, x: cx, z: cz, s, h });
@@ -589,19 +910,22 @@ export function generate3DWorldLayout(seed: number, mapId: RoyaleMapId): W3World
     }
   });
 
-  // 2. Shipping Containers (dense in Harbor, tactical clusters in other maps)
-  const containerTarget = mapId === 'harbor' ? 28 : 10;
-  for (let i = 0; i < containerTarget * 2 && containers.length < containerTarget; i++) {
-    const x = (rng() - 0.5) * (W3_SIZE - 54);
-    const z = (rng() - 0.5) * (W3_SIZE - 54);
-    if (isInWater(x, z) || distToRoad(x, z, roads) < 3.5) continue;
+  // 2. Shipping Containers across harbors, airfields & roadsides
+  const containerTarget = mapId === 'harbor' ? 36 : mapId === 'airfield' ? 22 : 16;
+  for (let i = 0; i < containerTarget * 3 && containers.length < containerTarget; i++) {
+    const x = (rng() - 0.5) * (W3_SIZE - 70);
+    const z = (rng() - 0.5) * (W3_SIZE - 70);
+    if (isInWater(x, z) || distToRoad(x, z, roads) < 4.5) continue;
     const rot90 = rng() > 0.5;
-    const w = rot90 ? 3.2 : 8.2;
-    const d = rot90 ? 8.2 : 3.2;
-    const h = 3.1;
-    if (overlapsCollider(x, z, w / 2, d / 2, 3.0)) continue;
+    const w = rot90 ? 3.5 : 8.8;
+    const d = rot90 ? 8.8 : 3.5;
+    const h = 3.4;
+    if (overlapsCollider(x, z, w / 2, d / 2, 3.2)) continue;
     const y = groundHeightAt(x, z, mapId, seed, false);
-    containers.push({
+    const roll = rng();
+    const openEnds: W3Container['openEnds'] =
+      roll < 0.55 ? 'both' : roll < 0.85 ? 'front' : 'closed';
+    const ctObj: W3Container = {
       id: `ct_${i}`,
       x,
       z,
@@ -609,32 +933,25 @@ export function generate3DWorldLayout(seed: number, mapId: RoyaleMapId): W3World
       d,
       h,
       rot90,
+      openEnds,
       color: containerColors[Math.floor(rng() * containerColors.length)],
-    });
-    pushCollider({
-      id: `ct_${i}`,
-      minX: x - w / 2,
-      maxX: x + w / 2,
-      minZ: z - d / 2,
-      maxZ: z + d / 2,
-      baseY: y,
-      topY: y + h,
-      kind: 'container',
-    });
+    };
+    containers.push(ctObj);
+    addContainerColliders(ctObj, y);
   }
 
-  // 3. Extra wilderness outposts / bunkers across the huge island
-  const extraBuildings = mapId === 'harbor' ? 6 : 8;
-  for (let i = 0; i < 40 && buildings.length < 9 + extraBuildings; i++) {
-    const x = (rng() - 0.5) * (W3_SIZE - 68);
-    const z = (rng() - 0.5) * (W3_SIZE - 68);
-    if (isInWater(x, z) || distToRoad(x, z, roads) < 4.5) continue;
-    const w = 7.5 + rng() * 5;
-    const d = 6.5 + rng() * 4;
-    const h = 4.2 + rng() * 2.1;
-    if (overlapsCollider(x, z, w / 2, d / 2, 7.0)) continue;
+  // 3. Extra Wilderness Outpost Houses across the 640x640 island (all enterable!)
+  const extraBuildings = mapId === 'harbor' ? 8 : 11;
+  for (let i = 0; i < 65 && buildings.length < 13 + extraBuildings; i++) {
+    const x = (rng() - 0.5) * (W3_SIZE - 90);
+    const z = (rng() - 0.5) * (W3_SIZE - 90);
+    if (isInWater(x, z) || distToRoad(x, z, roads) < 6.0) continue;
+    const w = 8.8 + rng() * 4.8;
+    const d = 7.4 + rng() * 4.0;
+    const h = 4.9 + rng() * 1.9;
+    if (overlapsCollider(x, z, w / 2, d / 2, 9.0)) continue;
     const y = groundHeightAt(x, z, mapId, seed, false);
-    buildings.push({
+    const bObj: W3Building = {
       id: `outpost_${i}`,
       x,
       z,
@@ -642,30 +959,28 @@ export function generate3DWorldLayout(seed: number, mapId: RoyaleMapId): W3World
       d,
       h,
       rotY: 0,
-      style: mapId === 'dunes' ? 'ruin' : mapId === 'snow' ? 'bunker' : 'house',
-      roofStyle: mapId === 'valley' ? 'gable' : 'parapet',
+      style:
+        mapId === 'dunes' || mapId === 'jungle'
+          ? 'ruin'
+          : mapId === 'snow' || mapId === 'caldera'
+          ? 'bunker'
+          : 'house',
+      roofStyle: mapId === 'valley' || mapId === 'jungle' ? 'gable' : 'parapet',
       tint: buildingTints[Math.floor(rng() * buildingTints.length)],
-    });
-    pushCollider({
-      id: `outpost_${i}`,
-      minX: x - w / 2,
-      maxX: x + w / 2,
-      minZ: z - d / 2,
-      maxZ: z + d / 2,
-      baseY: y,
-      topY: y + h,
-      kind: 'building',
-    });
+      backDoor: w > 10.5,
+    };
+    buildings.push(bObj);
+    addBuildingColliders(bObj, y);
   }
 
-  // 4. Scattered Cover Crates & Sandbags along roads
-  for (let i = 0; i < 45 && crates.length < 34; i++) {
-    const x = (rng() - 0.5) * (W3_SIZE - 46);
-    const z = (rng() - 0.5) * (W3_SIZE - 46);
-    if (isInWater(x, z) || distToRoad(x, z, roads) < 1.8) continue;
-    const s = 1.6 + rng() * 1.1;
-    const h = 1.4 + rng() * 1.0;
-    if (overlapsCollider(x, z, s / 2, s / 2, 2.8)) continue;
+  // 4. Scattered Cover Crates
+  for (let i = 0; i < 75 && crates.length < 52; i++) {
+    const x = (rng() - 0.5) * (W3_SIZE - 64);
+    const z = (rng() - 0.5) * (W3_SIZE - 64);
+    if (isInWater(x, z) || distToRoad(x, z, roads) < 2.4) continue;
+    const s = 1.65 + rng() * 1.1;
+    const h = 1.45 + rng() * 1.0;
+    if (overlapsCollider(x, z, s / 2, s / 2, 3.0)) continue;
     const y = groundHeightAt(x, z, mapId, seed, false);
     crates.push({ id: `crate_${i}`, x, z, s, h });
     pushCollider({
@@ -681,15 +996,16 @@ export function generate3DWorldLayout(seed: number, mapId: RoyaleMapId): W3World
   }
 
   // 5. Large Natural Boulders / Cover Rocks
-  const rockTarget = mapId === 'dunes' ? 48 : mapId === 'harbor' ? 20 : 42;
+  const rockTarget =
+    mapId === 'caldera' ? 78 : mapId === 'dunes' ? 68 : mapId === 'harbor' || mapId === 'airfield' ? 32 : 58;
   for (let i = 0; i < rockTarget * 3 && rocks.length < rockTarget; i++) {
-    const x = (rng() - 0.5) * (W3_SIZE - 34);
-    const z = (rng() - 0.5) * (W3_SIZE - 34);
-    if (isInWater(x, z) || distToRoad(x, z, roads) < 2.2) continue;
-    const rx = 1.8 + rng() * 2.8;
-    const rz = 1.8 + rng() * 2.6;
-    const ry = 1.4 + rng() * 2.5;
-    if (overlapsCollider(x, z, rx * 0.85, rz * 0.85, 2.4)) continue;
+    const x = (rng() - 0.5) * (W3_SIZE - 48);
+    const z = (rng() - 0.5) * (W3_SIZE - 48);
+    if (isInWater(x, z) || distToRoad(x, z, roads) < 3.0) continue;
+    const rx = 2.0 + rng() * 3.1;
+    const rz = 2.0 + rng() * 2.9;
+    const ry = 1.5 + rng() * 2.8;
+    if (overlapsCollider(x, z, rx * 0.85, rz * 0.85, 2.8)) continue;
     const y = groundHeightAt(x, z, mapId, seed, false);
     rocks.push({ id: `rk_${i}`, x, z, rx, ry, rz, rotY: rng() * Math.PI * 2 });
     pushCollider({
@@ -704,20 +1020,26 @@ export function generate3DWorldLayout(seed: number, mapId: RoyaleMapId): W3World
     });
   }
 
-  // 6. Dense Forest / Palms / Pine Trees (instanced for high FPS!)
+  // 6. Dense Forests / Palms / Pines / Deadwood across the giant island (instanced = 3 draw calls!)
   const treeTarget =
-    mapId === 'valley' ? 190 : mapId === 'snow' ? 160 : mapId === 'dunes' ? 52 : 42;
+    mapId === 'valley' || mapId === 'jungle'
+      ? 310
+      : mapId === 'snow'
+      ? 240
+      : mapId === 'dunes' || mapId === 'caldera' || mapId === 'airfield'
+      ? 88
+      : 60;
   for (let i = 0; i < treeTarget * 3 && trees.length < treeTarget; i++) {
-    const x = (rng() - 0.5) * (W3_SIZE - 26);
-    const z = (rng() - 0.5) * (W3_SIZE - 26);
-    if (isInWater(x, z) || distToRoad(x, z, roads) < 2.8) continue;
-    if (overlapsCollider(x, z, 1.3, 1.3, 1.6)) continue;
-    // Keep oasis rim lush with palms in dunes map
-    if (mapId === 'dunes' && Math.hypot(x + 68, z + 66) > 48 && rng() > 0.25) continue;
+    const x = (rng() - 0.5) * (W3_SIZE - 36);
+    const z = (rng() - 0.5) * (W3_SIZE - 36);
+    if (isInWater(x, z) || distToRoad(x, z, roads) < 3.4) continue;
+    if (overlapsCollider(x, z, 1.4, 1.4, 2.0)) continue;
+    if (mapId === 'airfield' && Math.abs(z) < 42 && Math.abs(x) < 245) continue;
+    if (mapId === 'dunes' && Math.hypot(x + 138, z + 132) > 76 && rng() > 0.25) continue;
     trees.push({
       x,
       z,
-      scale: 0.78 + rng() * 0.55,
+      scale: 0.8 + rng() * 0.62,
       rotY: rng() * Math.PI * 2,
       tintShift: rng(),
     });
@@ -741,6 +1063,78 @@ export function generate3DWorldLayout(seed: number, mapId: RoyaleMapId): W3World
   };
 }
 
+/** Deterministic roadside & compound vehicle spawns across the 640x640 island (clear of buildings & water). */
+export function getVehicleSpawnCandidates(seed: number, mapId: RoyaleMapId): W3VehicleSpawn[] {
+  const layout = generate3DWorldLayout(seed, mapId);
+  const rng = mulberry32Local(seed + 881);
+  const kinds: W3VehicleKind[] = [
+    'jeep',
+    'coupe',
+    'buggy',
+    'jeep',
+    'buggy',
+    'coupe',
+    'jeep',
+    'buggy',
+    'coupe',
+    'jeep',
+  ];
+  const spawns: W3VehicleSpawn[] = [];
+
+  // Place vehicles cleanly near highways and outside landmark compounds
+  for (let i = 0; i < kinds.length; i++) {
+    let vx = 0;
+    let vz = 0;
+    let rotY = 0;
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const road = layout.roads[(i + attempt) % layout.roads.length];
+      const t = 0.22 + rng() * 0.56;
+      const side = attempt % 2 === 0 ? 1 : -1;
+      const rx = road.x1 + (road.x2 - road.x1) * t;
+      const rz = road.z1 + (road.z2 - road.z1) * t;
+      const ang = Math.atan2(road.x2 - road.x1, road.z2 - road.z1);
+      // Offset onto shoulder so vehicle sits cleanly along roadside
+      const candX = rx + Math.cos(ang) * side * 3.8;
+      const candZ = rz - Math.sin(ang) * side * 3.8;
+      if (Math.abs(candX) > W3_HALF - 28 || Math.abs(candZ) > W3_HALF - 28) continue;
+      const h = groundHeightAt(candX, candZ, mapId, seed, true);
+      if (h < W3_WATER_LEVEL + 0.65) continue;
+
+      let blocked = false;
+      for (const c of layout.colliders) {
+        if (c.kind === 'building' && c.id.endsWith('_floor')) continue;
+        if (c.id.endsWith('_roof')) continue;
+        if (
+          candX > c.minX - 3.6 &&
+          candX < c.maxX + 3.6 &&
+          candZ > c.minZ - 3.6 &&
+          candZ < c.maxZ + 3.6
+        ) {
+          blocked = true;
+          break;
+        }
+      }
+      if (!blocked && spawns.some((s) => Math.hypot(s.x - candX, s.z - candZ) < 28)) {
+        blocked = true;
+      }
+      if (!blocked) {
+        vx = candX;
+        vz = candZ;
+        rotY = ang + (attempt % 2 === 0 ? 0 : Math.PI);
+        break;
+      }
+    }
+    spawns.push({
+      id: `veh_${i + 1}`,
+      kind: kinds[i],
+      x: vx,
+      z: vz,
+      rotY,
+    });
+  }
+  return spawns;
+}
+
 /** Smooth circle vs AABB resolution on X/Z plane with height awareness so players can jump onto crates! */
 export function resolvePlayerColliders(
   x: number,
@@ -749,15 +1143,19 @@ export function resolvePlayerColliders(
   radius: number,
   colliders: W3Collider[]
 ): { x: number; z: number; floorY: number } {
-  let nx = Math.max(-W3_HALF + 8, Math.min(W3_HALF - 8, x));
-  let nz = Math.max(-W3_HALF + 8, Math.min(W3_HALF - 8, z));
+  let nx = Math.max(-W3_HALF + 12, Math.min(W3_HALF - 12, x));
+  let nz = Math.max(-W3_HALF + 12, Math.min(W3_HALF - 12, z));
   let floorY = -999;
 
   for (let i = 0; i < colliders.length; i++) {
     const c = colliders[i];
-    // If feet are above (or just stepping onto) the top of the collider, treat it as walkable floor
     if (y >= c.topY - 0.65) {
-      if (nx > c.minX - radius * 0.45 && nx < c.maxX + radius * 0.45 && nz > c.minZ - radius * 0.45 && nz < c.maxZ + radius * 0.45) {
+      if (
+        nx > c.minX - radius * 0.45 &&
+        nx < c.maxX + radius * 0.45 &&
+        nz > c.minZ - radius * 0.45 &&
+        nz < c.maxZ + radius * 0.45
+      ) {
         if (c.topY > floorY) floorY = c.topY;
       }
       continue;
@@ -805,11 +1203,65 @@ export function pointHitsCollider3D(
       x <= c.maxX &&
       z >= c.minZ &&
       z <= c.maxZ &&
-      y >= c.baseY - 0.5 &&
+      y >= c.baseY - 0.35 &&
       y <= c.topY
     ) {
       return true;
     }
   }
   return false;
+}
+
+/** Returns ceiling world Y if player is inside an enterable building or open container (for smooth indoor camera). */
+export function getIndoorCeilingY(
+  x: number,
+  y: number,
+  z: number,
+  layout: W3WorldLayout
+): number | null {
+  for (let i = 0; i < layout.buildings.length; i++) {
+    const b = layout.buildings[i];
+    if (Math.abs(x - b.x) < b.w * 0.5 && Math.abs(z - b.z) < b.d * 0.5) {
+      const by = groundHeightAt(b.x, b.z, layout.mapId, layout.seed, false);
+      if (y >= by - 0.5 && y < by + b.h - 0.25) {
+        return by + b.h - 0.35;
+      }
+    }
+  }
+  for (let i = 0; i < layout.containers.length; i++) {
+    const ct = layout.containers[i];
+    if (ct.openEnds === 'closed') continue;
+    if (Math.abs(x - ct.x) < ct.w * 0.5 && Math.abs(z - ct.z) < ct.d * 0.5) {
+      const cy = groundHeightAt(ct.x, ct.z, layout.mapId, layout.seed, false);
+      if (y >= cy - 0.5 && y < cy + ct.h - 0.2) {
+        return cy + ct.h - 0.28;
+      }
+    }
+  }
+  return null;
+}
+
+/** Deterministic indoor building & open container loot coordinates in 3D world space. */
+export function getIndoorLootCandidates(
+  seed: number,
+  mapId: RoyaleMapId
+): Array<{ wx: number; wz: number; source: 'building' | 'container' }> {
+  const layout = generate3DWorldLayout(seed, mapId);
+  const spots: Array<{ wx: number; wz: number; source: 'building' | 'container' }> = [];
+
+  for (let i = 0; i < layout.buildings.length; i++) {
+    const b = layout.buildings[i];
+    spots.push({ wx: b.x - b.w * 0.14, wz: b.z + b.d * 0.05, source: 'building' });
+    if (b.w >= 11) {
+      spots.push({ wx: b.x + b.w * 0.18, wz: b.z - b.d * 0.1, source: 'building' });
+    }
+  }
+
+  for (let i = 0; i < layout.containers.length; i++) {
+    const ct = layout.containers[i];
+    if (ct.openEnds === 'closed') continue;
+    spots.push({ wx: ct.x, wz: ct.z, source: 'container' });
+  }
+
+  return spots;
 }

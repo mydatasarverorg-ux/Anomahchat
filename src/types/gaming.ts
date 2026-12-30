@@ -58,6 +58,8 @@ export interface GamePlayerSeat {
   photoURL?: string;
   seat: number;
   team?: GameTeamId;
+  outfitId?: string;
+  gunSkin?: string;
   isReady: boolean;
   isHost: boolean;
   score: number;
@@ -72,7 +74,7 @@ export interface GameRoomSettings {
   royaleMode?: 'blitz' | 'tactics';
   royaleView?: '3d' | '2d';
   teamFormat?: RoyaleTeamFormat;
-  mapId?: 'valley' | 'dunes' | 'harbor' | 'snow';
+  mapId?: 'valley' | 'dunes' | 'harbor' | 'snow' | 'airfield' | 'caldera' | 'jungle';
   routeId?: 'random' | 'north' | 'center' | 'east' | 'west';
   botCount?: number;
   botDifficulty?: 'easy' | 'normal' | 'pro';
@@ -195,6 +197,7 @@ export interface GameEngineProps {
     nextRoundNumber?: number;
     scoreUpdates?: Record<string, number>;
   }) => Promise<void>;
+  onPatchStateFields?: (fields: Record<string, unknown>) => Promise<void>;
   onFinishMatch: (params: {
     winnerUid?: string;
     winnerName?: string;

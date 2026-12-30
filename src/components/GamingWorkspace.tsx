@@ -172,12 +172,46 @@ export function GamingWorkspace({
   );
 
   const handleQuickSoloPlay = async (game: GameCatalogItem) => {
+    if (joiningBusy) return;
     if (game.engineKey === 'anomah_royale') {
-      setCreateQuickSolo(true);
-      setCreateTargetGame(game);
+      setJoiningBusy(true);
+      setHubError(null);
+      try {
+        const room = await createGameRoom({
+          host: currentUser,
+          game,
+          customTitle: bn ? 'Anomah Royale · সোলো লবি' : 'Anomah Royale · Solo Lobby',
+          visibility: 'private',
+          minPlayers: 1,
+          maxPlayers: 1,
+          settings: {
+            isRanked: false,
+            turnTimerSec: 0,
+            allowSpectators: false,
+            royaleMode: 'blitz',
+            royaleView: '3d',
+            teamFormat: 'ffa',
+            mapId: 'valley',
+            routeId: 'center',
+            botCount: 5,
+            botDifficulty: 'normal',
+          },
+        });
+        setActiveRoomId(room.id);
+        playGameSound('join', features.allowInAppSounds);
+      } catch (err) {
+        setHubError(
+          err instanceof Error
+            ? err.message
+            : bn
+            ? 'গেম লবি খোলা যায়নি।'
+            : 'Could not open game lobby.'
+        );
+      } finally {
+        setJoiningBusy(false);
+      }
       return;
     }
-    if (joiningBusy) return;
     setJoiningBusy(true);
     setHubError(null);
     try {

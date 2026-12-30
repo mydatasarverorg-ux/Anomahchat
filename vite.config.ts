@@ -4,7 +4,8 @@ import path from 'path';
 import {defineConfig} from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
+export default defineConfig(({ mode }) => {
+  const isRoyale = mode === 'royale';
   return {
     base: './',
     plugins: [
@@ -21,14 +22,15 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: './',
-          name: 'Anomah Chat - Global Messenger',
-          short_name: 'Anomah',
-          description:
-            'Anomah Chat: A global real-time messaging app built by Mahi Muhtasim. Version: MA020.',
+          name: isRoyale ? 'Anomah Royale - 3D Battle Royale' : 'Anomah Chat - Global Messenger',
+          short_name: isRoyale ? 'Anomah Royale' : 'Anomah',
+          description: isRoyale
+            ? 'Anomah Royale: Standalone offline & local Wi-Fi 3D Battle Royale.'
+            : 'Anomah Chat: A global real-time messaging app built by Mahi Muhtasim. Version: MA020.',
           theme_color: '#0b1120',
           background_color: '#0b1120',
           display: 'standalone',
-          orientation: 'portrait',
+          orientation: isRoyale ? 'landscape' : 'portrait',
           start_url: './',
           scope: './',
           launch_handler: {

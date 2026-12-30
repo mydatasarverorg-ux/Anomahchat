@@ -1,6 +1,13 @@
 export type RoyaleMode = 'blitz' | 'tactics';
 
-export type RoyaleMapId = 'valley' | 'dunes' | 'harbor' | 'snow';
+export type RoyaleMapId =
+  | 'valley'
+  | 'dunes'
+  | 'harbor'
+  | 'snow'
+  | 'airfield'
+  | 'caldera'
+  | 'jungle';
 
 export type RoyaleRouteId = 'random' | 'north' | 'center' | 'east' | 'west';
 
@@ -71,12 +78,14 @@ export const ROYALE_MAPS: Record<RoyaleMapId, RoyaleMapTheme> = {
     landmarks: [
       { nx: 0.5, ny: 0.5, en: 'Central Depot', bn: 'কেন্দ্রীয় ডিপো' },
       { nx: 0.2, ny: 0.22, en: 'North Woods', bn: 'উত্তর বন' },
-      { nx: 0.8, ny: 0.25, en: 'East Mill', bn: 'পূর্ব মিল' },
+      { nx: 0.8, ny: 0.24, en: 'East Mill', bn: 'পূর্ব মিল' },
       { nx: 0.22, ny: 0.78, en: 'West Camp', bn: 'পশ্চিম ক্যাম্প' },
       { nx: 0.78, ny: 0.78, en: 'South Creek', bn: 'দক্ষিণ খাল' },
+      { nx: 0.5, ny: 0.16, en: 'Ridge Town', bn: 'রিজ টাউন' },
+      { nx: 0.5, ny: 0.84, en: 'River Village', bn: 'নদী গ্রাম' },
     ],
-    obstacleCount: 16,
-    treeCount: 18,
+    obstacleCount: 22,
+    treeCount: 24,
   },
   dunes: {
     id: 'dunes',
@@ -110,9 +119,11 @@ export const ROYALE_MAPS: Record<RoyaleMapId, RoyaleMapTheme> = {
       { nx: 0.82, ny: 0.22, en: 'Dune Watch', bn: 'ডুন ওয়াচ' },
       { nx: 0.18, ny: 0.78, en: 'Sand Gate', bn: 'বালি গেট' },
       { nx: 0.78, ny: 0.8, en: 'Canyon', bn: 'গিরিখাত' },
+      { nx: 0.5, ny: 0.17, en: 'Mesa Outpost', bn: 'মেসা ঘাঁটি' },
+      { nx: 0.5, ny: 0.84, en: 'Dust Bazaar', bn: 'ডাস্ট বাজার' },
     ],
-    obstacleCount: 13,
-    treeCount: 8,
+    obstacleCount: 18,
+    treeCount: 10,
   },
   harbor: {
     id: 'harbor',
@@ -146,9 +157,11 @@ export const ROYALE_MAPS: Record<RoyaleMapId, RoyaleMapTheme> = {
       { nx: 0.8, ny: 0.22, en: 'Neon Pier', bn: 'নিয়ন পিয়ার' },
       { nx: 0.22, ny: 0.78, en: 'Cargo West', bn: 'কার্গো পশ্চিম' },
       { nx: 0.8, ny: 0.76, en: 'Fuel Bay', bn: 'ফুয়েল বে' },
+      { nx: 0.5, ny: 0.16, en: 'Radar Tower', bn: 'রাডার টাওয়ার' },
+      { nx: 0.5, ny: 0.84, en: 'South Drydock', bn: 'দক্ষিণ ড্রাইডক' },
     ],
-    obstacleCount: 20,
-    treeCount: 7,
+    obstacleCount: 24,
+    treeCount: 8,
   },
   snow: {
     id: 'snow',
@@ -182,17 +195,136 @@ export const ROYALE_MAPS: Record<RoyaleMapId, RoyaleMapTheme> = {
       { nx: 0.8, ny: 0.24, en: 'Ice Tower', bn: 'আইস টাওয়ার' },
       { nx: 0.22, ny: 0.78, en: 'South Lab', bn: 'সাউথ ল্যাব' },
       { nx: 0.78, ny: 0.78, en: 'Frozen Bay', bn: 'জমাট বে' },
+      { nx: 0.5, ny: 0.16, en: 'Glacier Peak', bn: 'হিমবাহ চূড়া' },
+      { nx: 0.5, ny: 0.84, en: 'Tundra Depot', bn: 'তুন্দ্রা ডিপো' },
     ],
-    obstacleCount: 15,
-    treeCount: 14,
+    obstacleCount: 20,
+    treeCount: 18,
+  },
+  airfield: {
+    id: 'airfield',
+    nameEn: 'Military Airfield',
+    nameBn: 'মিলিটারি এয়ারবেস',
+    descEn: 'Giant runway, hangars & vehicles',
+    descBn: 'বড় রানওয়ে, হ্যাঙ্গার ও গাড়ি',
+    accent: '#94a3b8',
+    previewGradient: 'linear-gradient(135deg, #1e293b 0%, #334155 55%, #475569 100%)',
+    oceanBg: '#09101a',
+    groundBg: '#2b3440',
+    gridLine: 'rgba(226, 232, 240, 0.08)',
+    borderColor: '#64748b',
+    rockFill: '#475569',
+    rockStroke: '#cbd5e1',
+    rockInner: '#334155',
+    crateFill: '#5c5346',
+    crateStroke: '#eab308',
+    crateDetail: '#292524',
+    treeOuter: '#365314',
+    treeInner: '#4d7c0f',
+    stormTint: 'rgba(234, 179, 8, 0.2)',
+    stormRing: '#facc15',
+    tacticsGrassClass: 'bg-slate-800/70 border-slate-600/60',
+    tacticsCoverClass: 'bg-stone-800/80 border-amber-600/50',
+    tacticsRockClass: 'bg-slate-700/90 border-slate-400/70',
+    tacticsSupplyClass: 'bg-amber-950/60 border-yellow-500/60',
+    landmarks: [
+      { nx: 0.5, ny: 0.5, en: 'Main Runway', bn: 'মূল রানওয়ে' },
+      { nx: 0.22, ny: 0.24, en: 'Hangar Alpha', bn: 'হ্যাঙ্গার এ' },
+      { nx: 0.8, ny: 0.24, en: 'Control Tower', bn: 'কন্ট্রোল টাওয়ার' },
+      { nx: 0.22, ny: 0.78, en: 'Barracks', bn: 'সৈন্য ব্যারাক' },
+      { nx: 0.8, ny: 0.78, en: 'Ammo Depot', bn: 'গোলাবারুদ ডিপো' },
+      { nx: 0.5, ny: 0.16, en: 'North Helipad', bn: 'হেলিপ্যাড' },
+      { nx: 0.5, ny: 0.84, en: 'Motor Pool', bn: 'মোটর গ্যারেজ' },
+    ],
+    obstacleCount: 22,
+    treeCount: 12,
+  },
+  caldera: {
+    id: 'caldera',
+    nameEn: 'Volcanic Caldera',
+    nameBn: 'আগ্নেয়গিরি দ্বীপ',
+    descEn: 'Basalt cliffs & lava river',
+    descBn: 'কালো পাথর ও লাভা নদী',
+    accent: '#f97316',
+    previewGradient: 'linear-gradient(135deg, #27120b 0%, #7c2d12 55%, #ea580c 100%)',
+    oceanBg: '#1c0a04',
+    groundBg: '#2e1f1c',
+    gridLine: 'rgba(251, 146, 60, 0.1)',
+    borderColor: '#ea580c',
+    rockFill: '#3b3333',
+    rockStroke: '#f97316',
+    rockInner: '#211c1c',
+    crateFill: '#451a03',
+    crateStroke: '#fb923c',
+    crateDetail: '#1c1917',
+    treeOuter: '#44403c',
+    treeInner: '#78716c',
+    stormTint: 'rgba(249, 115, 22, 0.26)',
+    stormRing: '#fb923c',
+    tacticsGrassClass: 'bg-stone-900/75 border-orange-900/50',
+    tacticsCoverClass: 'bg-orange-950/75 border-orange-600/60',
+    tacticsRockClass: 'bg-zinc-800/90 border-amber-600/60',
+    tacticsSupplyClass: 'bg-red-950/70 border-orange-400/70',
+    landmarks: [
+      { nx: 0.5, ny: 0.5, en: 'Magma Core', bn: 'ম্যাগমা কোর' },
+      { nx: 0.2, ny: 0.22, en: 'Ash Ridge', bn: 'ছাই পাহাড়' },
+      { nx: 0.8, ny: 0.24, en: 'Obsidian Fort', bn: 'অবসিডিয়ান দুর্গ' },
+      { nx: 0.22, ny: 0.78, en: 'Sulfur Camp', bn: 'সালফার ক্যাম্প' },
+      { nx: 0.78, ny: 0.78, en: 'Lava Bridge', bn: 'লাভা সেতু' },
+      { nx: 0.5, ny: 0.16, en: 'Crater Rim', bn: 'ক্রেটার রিম' },
+      { nx: 0.5, ny: 0.84, en: 'Thermal Plant', bn: 'থার্মাল প্ল্যান্ট' },
+    ],
+    obstacleCount: 20,
+    treeCount: 8,
+  },
+  jungle: {
+    id: 'jungle',
+    nameEn: 'Swamp Jungle',
+    nameBn: 'ঘন জলাভূমি',
+    descEn: 'Dense canopy, ruins & riverbeds',
+    descBn: 'ঘন অরণ্য, মন্দির ও জলপথ',
+    accent: '#22c55e',
+    previewGradient: 'linear-gradient(135deg, #052e16 0%, #166534 55%, #15803d 100%)',
+    oceanBg: '#061812',
+    groundBg: '#163322',
+    gridLine: 'rgba(74, 222, 128, 0.09)',
+    borderColor: '#16a34a',
+    rockFill: '#4d5c4e',
+    rockStroke: '#86efac',
+    rockInner: '#2e3b30',
+    crateFill: '#524024',
+    crateStroke: '#4ade80',
+    crateDetail: '#292012',
+    treeOuter: '#14532d',
+    treeInner: '#22c55e',
+    stormTint: 'rgba(34, 197, 94, 0.22)',
+    stormRing: '#4ade80',
+    tacticsGrassClass: 'bg-green-950/60 border-green-800/60',
+    tacticsCoverClass: 'bg-emerald-950/85 border-emerald-600/60',
+    tacticsRockClass: 'bg-stone-700/90 border-lime-500/60',
+    tacticsSupplyClass: 'bg-teal-950/65 border-emerald-400/70',
+    landmarks: [
+      { nx: 0.5, ny: 0.5, en: 'Ancient Temple', bn: 'প্রাচীন মন্দির' },
+      { nx: 0.22, ny: 0.22, en: 'Mangrove Bay', bn: 'ম্যানগ্রোভ বে' },
+      { nx: 0.8, ny: 0.22, en: 'Canopy Fort', bn: 'ক্যানোপি ঘাঁটি' },
+      { nx: 0.22, ny: 0.78, en: 'Marsh Huts', bn: 'জলাভূমি গ্রাম' },
+      { nx: 0.78, ny: 0.78, en: 'Lagoon Dock', bn: 'লেগুন ঘাট' },
+      { nx: 0.5, ny: 0.16, en: 'Vine Bridge', bn: 'ভাইন সেতু' },
+      { nx: 0.5, ny: 0.84, en: 'Bamboo Mill', bn: 'বাঁশ মিল' },
+    ],
+    obstacleCount: 18,
+    treeCount: 28,
   },
 };
 
 export const ROYALE_MAP_LIST: RoyaleMapTheme[] = [
   ROYALE_MAPS.valley,
+  ROYALE_MAPS.airfield,
   ROYALE_MAPS.dunes,
   ROYALE_MAPS.harbor,
   ROYALE_MAPS.snow,
+  ROYALE_MAPS.caldera,
+  ROYALE_MAPS.jungle,
 ];
 
 export interface RoyaleRouteDef {
@@ -277,7 +409,17 @@ export const ROYALE_BOT_DIFFICULTIES: Array<{
 ];
 
 export function resolveRoyaleMap(val: unknown): RoyaleMapId {
-  if (val === 'valley' || val === 'dunes' || val === 'harbor' || val === 'snow') return val;
+  if (
+    val === 'valley' ||
+    val === 'dunes' ||
+    val === 'harbor' ||
+    val === 'snow' ||
+    val === 'airfield' ||
+    val === 'caldera' ||
+    val === 'jungle'
+  ) {
+    return val;
+  }
   return 'valley';
 }
 

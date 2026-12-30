@@ -27,6 +27,7 @@ import {
 import type { Friendship, UserProfile } from '../../types/chat';
 import type { GameRoom, GameRoomMessage, GameTeamId } from '../../types/gaming';
 import { getGameEngine } from '../../games/registry';
+import { AnomahRoyaleLobby } from '../../games/miniRoyale3d/AnomahRoyaleLobby';
 import { ROYALE_TEAM_META, resolveTeamFormat } from '../../games/anomahRoyale/maps';
 import { playGameSound } from '../../games/soundFx';
 import { generateInitialAvatarDataUrl } from '../../utils/avatarUtils';
@@ -88,8 +89,15 @@ export function GameArena({
   const [isPortraitMobile, setIsPortraitMobile] = useState(false);
   const [forceCssLandscape, setForceCssLandscape] = useState(true);
 
+  const isRoyaleLandscapeLobby = Boolean(
+    engine &&
+      room.engineKey === 'anomah_royale' &&
+      room.status === 'waiting' &&
+      isJoined
+  );
   const isLiveFullscreenMatch = Boolean(
-    engine && (room.status === 'playing' || room.status === 'paused')
+    engine &&
+      (room.status === 'playing' || room.status === 'paused' || isRoyaleLandscapeLobby)
   );
 
   useEffect(() => {
@@ -763,20 +771,22 @@ export function GameArena({
             </button>
           )}
 
-          {isLiveFullscreenMatch && isHost && (
-            <button
-              type="button"
-              onClick={() => void handlePauseToggle(room.status !== 'paused')}
-              className="h-8 w-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 flex items-center justify-center transition cursor-pointer"
-              title={room.status === 'paused' ? 'Resume' : 'Pause'}
-            >
-              {room.status === 'paused' ? (
-                <Play className="w-3.5 h-3.5 text-emerald-400" />
-              ) : (
-                <Pause className="w-3.5 h-3.5" />
-              )}
-            </button>
-          )}
+          {isLiveFullscreenMatch &&
+            isHost &&
+            (room.status === 'playing' || room.status === 'paused') && (
+              <button
+                type="button"
+                onClick={() => void handlePauseToggle(room.status !== 'paused')}
+                className="h-8 w-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 flex items-center justify-center transition cursor-pointer"
+                title={room.status === 'paused' ? 'Resume' : 'Pause'}
+              >
+                {room.status === 'paused' ? (
+                  <Play className="w-3.5 h-3.5 text-emerald-400" />
+                ) : (
+                  <Pause className="w-3.5 h-3.5" />
+                )}
+              </button>
+            )}
 
           <button
             type="button"
@@ -867,20 +877,39 @@ export function GameArena({
             </div>
           )}
 
-          <engine.component
-            room={room}
-            currentUser={currentUser}
-            friendships={friendships}
-            language={language}
-            isHost={isHost}
-            isSpectator={!isJoined}
-            soundEnabled={soundEnabled}
-            isCssRotated={useCssRotation}
-            onCommitState={(params) => commitGameEngineState(room, params)}
-            onFinishMatch={(params) => finishGameMatch(room, params)}
-            onPauseToggle={handlePauseToggle}
-            onLeaveRoom={handleLeaveConfirmed}
-          />
+          {isRoyaleLandscapeLobby ? (
+            <AnomahRoyaleLobby
+              room={room}
+              currentUser={currentUser}
+              language={language}
+              isHost={isHost}
+              soundEnabled={soundEnabled}
+              isCssRotated={useCssRotation}
+              busyStart={busyAction === 'start'}
+              onStartMatch={handleStart}
+              onToggleReady={handleToggleReady}
+              onSwitchTeam={handleSwitchTeam}
+              onOpenInvite={() => {
+                setInviteSearch('');
+                setShowInviteModal(true);
+              }}
+            />
+          ) : (
+            <engine.component
+              room={room}
+              currentUser={currentUser}
+              friendships={friendships}
+              language={language}
+              isHost={isHost}
+              isSpectator={!isJoined}
+              soundEnabled={soundEnabled}
+              isCssRotated={useCssRotation}
+              onCommitState={(params) => commitGameEngineState(room, params)}
+              onFinishMatch={(params) => finishGameMatch(room, params)}
+              onPauseToggle={handlePauseToggle}
+              onLeaveRoom={handleLeaveConfirmed}
+            />
+          )}
         </div>
       ) : (
       <div className="flex-1 flex min-h-0 overflow-hidden">
@@ -1498,7 +1527,9 @@ export function GameArena({
           }`}
         >
           <div
-            className={`${useCssRotation ? 'absolute' : 'fixed'} inset-0 bg-black/70 backdrop-blur-xs`}
+            className={`${useCssRotation ? 'absolute' : 'fixed'} inset-0 bg-black/70 ${
+              isLiveFullscreenMatch ? '' : 'backdrop-blur-xs'
+            }`}
             onClick={() => setMobilePanelOpen(false)}
           />
           <aside className="relative z-10 w-80 max-w-[88vw] h-full bg-slate-900 border-l border-slate-800 flex flex-col">
@@ -1523,7 +1554,9 @@ export function GameArena({
       {/* Host Close Room Confirm Modal */}
       {confirmCloseHost && (
         <div
-          className={`${useCssRotation ? 'absolute' : 'fixed'} inset-0 z-[60] bg-black/75 backdrop-blur-xs flex items-center justify-center p-4`}
+          className={`${useCssRotation ? 'absolute' : 'fixed'} inset-0 z-[60] bg-black/75 ${
+            isLiveFullscreenMatch ? '' : 'backdrop-blur-xs'
+          } flex items-center justify-center p-4`}
           role="dialog"
           aria-modal="true"
         >
@@ -1563,11 +1596,13 @@ export function GameArena({
       {/* Invite Friends Modal */}
       {showInviteModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in"
+          className={`${useCssRotation ? 'absolute' : 'fixed'} inset-0 z-[65] bg-black/75 ${
+            isLiveFullscreenMatch ? '' : 'backdrop-blur-xs'
+          } flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in`}
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-sm bg-slate-900 border-t sm:border border-slate-800 rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl">
+          <div className="w-full max-w-sm max-h-[88%] bg-slate-900 border-t sm:border border-slate-800 rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl flex flex-col">
             <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
               <h3 className="text-sm font-bold text-white">
                 {bn ? 'বন্ধুকে ইনভাইট পাঠান' : 'Invite Friends'}

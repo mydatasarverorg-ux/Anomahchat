@@ -423,6 +423,9 @@ export async function createGameRoom(params: {
   if (params.settings?.royaleMode === 'blitz' || params.settings?.royaleMode === 'tactics') {
     settings.royaleMode = params.settings.royaleMode;
   }
+  if (params.settings?.royaleView === '3d' || params.settings?.royaleView === '2d') {
+    settings.royaleView = params.settings.royaleView;
+  }
   if (hostTeamFormat) {
     settings.teamFormat = hostTeamFormat;
   }
@@ -430,7 +433,10 @@ export async function createGameRoom(params: {
     params.settings?.mapId === 'valley' ||
     params.settings?.mapId === 'dunes' ||
     params.settings?.mapId === 'harbor' ||
-    params.settings?.mapId === 'snow'
+    params.settings?.mapId === 'snow' ||
+    params.settings?.mapId === 'airfield' ||
+    params.settings?.mapId === 'caldera' ||
+    params.settings?.mapId === 'jungle'
   ) {
     settings.mapId = params.settings.mapId;
   }
@@ -670,6 +676,45 @@ export async function switchGamePlayerTeam(
   };
   await updateDoc(doc(db, 'game_rooms', room.id), {
     playerProfiles: nextProfiles,
+    updatedAt: nowIso,
+  });
+}
+
+export async function updateGamePlayerLoadout(
+  room: GameRoom,
+  uid: string,
+  outfitId: string,
+  gunSkin: string
+): Promise<void> {
+  const existing = room.playerProfiles[uid];
+  if (!existing || room.status !== 'waiting') return;
+  const nowIso = new Date().toISOString();
+  const nextProfiles = {
+    ...room.playerProfiles,
+    [uid]: {
+      ...existing,
+      outfitId: outfitId.slice(0, 32),
+      gunSkin: gunSkin.slice(0, 32),
+    },
+  };
+  await updateDoc(doc(db, 'game_rooms', room.id), {
+    playerProfiles: nextProfiles,
+    updatedAt: nowIso,
+  });
+}
+
+export async function updateGameRoomLobbySettings(
+  room: GameRoom,
+  patch: Partial<GameRoomSettings>
+): Promise<void> {
+  if (room.status !== 'waiting') return;
+  const nowIso = new Date().toISOString();
+  const nextSettings: GameRoomSettings = {
+    ...room.settings,
+    ...patch,
+  };
+  await updateDoc(doc(db, 'game_rooms', room.id), {
+    settings: nextSettings,
     updatedAt: nowIso,
   });
 }

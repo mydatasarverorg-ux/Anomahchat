@@ -16,6 +16,17 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    flavorDimensions "edition"
+    productFlavors {
+        messenger {
+            dimension "edition"
+            applicationId "com.mahimuhtasim.anomahchat"
+        }
+        royale {
+            dimension "edition"
+            applicationId "com.mahimuhtasim.anomahroyale"
+        }
+    }
     signingConfigs {
         release {
             def ksPath = System.getenv("ANDROID_KEYSTORE_PATH")

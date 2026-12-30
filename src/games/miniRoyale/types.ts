@@ -16,13 +16,86 @@ import {
   type RoyaleTeamFormat,
   type RoyaleTeamId,
 } from '../anomahRoyale/maps';
+import {
+  getIndoorLootCandidates,
+  getVehicleSpawnCandidates,
+  worldToStateX,
+  worldToStateY,
+  type W3VehicleKind,
+} from '../miniRoyale3d/types3d';
 
 export const MR_MAP_W = 1280;
 export const MR_MAP_H = 720;
 export const MR_PLAYER_RADIUS = 15;
 export const MR_PICKUP_RADIUS = 24;
-export const MR_MATCH_ZONE_INITIAL_R = 660;
-export const MR_MATCH_ZONE_MIN_R = 76;
+export const MR_MATCH_ZONE_INITIAL_R = 760;
+export const MR_MATCH_ZONE_MIN_R = 62;
+
+export type MiniVehicleKind = W3VehicleKind;
+
+export interface MiniVehicleSpec {
+  id: MiniVehicleKind;
+  labelEn: string;
+  labelBn: string;
+  maxSpeed: number;
+  reverseSpeed: number;
+  turnRate: number;
+  maxHp: number;
+  boostMult: number;
+  radius: number;
+  bodyColor: number;
+}
+
+export const MINI_VEHICLES: Record<MiniVehicleKind, MiniVehicleSpec> = {
+  jeep: {
+    id: 'jeep',
+    labelEn: 'Tactical Jeep',
+    labelBn: 'জীপ গাড়ি',
+    maxSpeed: 31,
+    reverseSpeed: 13,
+    turnRate: 2.35,
+    maxHp: 320,
+    boostMult: 1.3,
+    radius: 1.85,
+    bodyColor: 0x3b5240,
+  },
+  buggy: {
+    id: 'buggy',
+    labelEn: 'Dune Buggy',
+    labelBn: 'ব্যাগি গাড়ি',
+    maxSpeed: 35,
+    reverseSpeed: 14,
+    turnRate: 2.85,
+    maxHp: 210,
+    boostMult: 1.38,
+    radius: 1.65,
+    bodyColor: 0xd97706,
+  },
+  coupe: {
+    id: 'coupe',
+    labelEn: 'Sport Coupe',
+    labelBn: 'স্পোর্টস গাড়ি',
+    maxSpeed: 40,
+    reverseSpeed: 15,
+    turnRate: 2.55,
+    maxHp: 250,
+    boostMult: 1.36,
+    radius: 1.75,
+    bodyColor: 0x0284c7,
+  },
+};
+
+export interface MiniVehicleState {
+  id: string;
+  kind: MiniVehicleKind;
+  x: number;
+  y: number;
+  angle: number;
+  driverId?: string | null;
+  hp: number;
+  maxHp: number;
+  updatedAt: number;
+}
 
 export type MiniWeaponId = 'pistol' | 'smg' | 'shotgun' | 'sniper';
 
@@ -135,10 +208,13 @@ export interface MiniFighter {
   name: string;
   color: string;
   team?: RoyaleTeamId;
+  outfitId?: string;
+  gunSkin?: string;
   isBot: boolean;
   x: number;
   y: number;
   angle: number;
+  pitch?: number;
   hp: number;
   maxHp: number;
   shield: number;
@@ -149,6 +225,7 @@ export interface MiniFighter {
   damageDealt: number;
   speedBoostUntil?: number;
   lastShotAt?: number;
+  vehicleId?: string | null;
   updatedAt: number;
 }
 
@@ -179,6 +256,7 @@ export interface MiniRoyaleState {
   zone: MiniZoneState;
   players: Record<string, MiniFighter>;
   loot: MiniLootItem[];
+  vehicles?: MiniVehicleState[];
   killFeed: MiniKillEvent[];
   startedAtMs: number;
   updatedAtMs: number;
@@ -463,11 +541,16 @@ export function createInitialMiniRoyaleState(
         ? TEAM_BRAVO_COLOR
         : FIGHTER_COLORS[i % FIGHTER_COLORS.length];
 
+    const seatOutfit = isHuman ? room.playerProfiles[id]?.outfitId : undefined;
+    const seatGunSkin = isHuman ? room.playerProfiles[id]?.gunSkin : undefined;
+
     players[id] = {
       id,
       name: name.slice(0, 24),
       color,
       ...(team ? { team } : {}),
+      ...(seatOutfit ? { outfitId: seatOutfit } : {}),
+      ...(seatGunSkin ? { gunSkin: seatGunSkin } : {}),
       isBot: !isHuman,
       x: Math.round(pos.x),
       y: Math.round(pos.y),
@@ -484,40 +567,72 @@ export function createInitialMiniRoyaleState(
     };
   }
 
-  // Spawn generous loot items (extra weapon loot near chosen drop route!)
+  // Spawn generous loot items (32 total) inside houses, hangars, open containers, and drop zones!
   const lootKinds: MiniLootKind[] = [
     'smg',
     'shotgun',
     'sniper',
     'medkit',
-    'medkit',
-    'shield',
     'shield',
     'speed',
     'smg',
     'shotgun',
+    'medkit',
+    'shield',
     'sniper',
+    'smg',
+    'medkit',
+    'shield',
+    'shotgun',
+    'speed',
+    'smg',
+    'medkit',
+    'shield',
+    'sniper',
+    'shotgun',
     'medkit',
     'shield',
     'speed',
+    'smg',
+    'shotgun',
+    'medkit',
+    'shield',
+    'sniper',
+    'speed',
+    'medkit',
+    'shield',
   ];
+  const indoorCandidates = getIndoorLootCandidates(seed, mapId);
+  for (let i = indoorCandidates.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = indoorCandidates[i];
+    indoorCandidates[i] = indoorCandidates[j];
+    indoorCandidates[j] = tmp;
+  }
+
   const loot: MiniLootItem[] = [];
   for (let i = 0; i < lootKinds.length; i++) {
     let lx = cx;
     let ly = cy;
-    const nearDrop = i < 3 && routeId !== 'random';
-    for (let attempt = 0; attempt < 25; attempt++) {
-      const rx = nearDrop
-        ? Math.max(95, Math.min(MR_MAP_W - 95, dropX + (rng() - 0.5) * 260))
-        : 100 + rng() * (MR_MAP_W - 200);
-      const ry = nearDrop
-        ? Math.max(85, Math.min(MR_MAP_H - 85, dropY + (rng() - 0.5) * 200))
-        : 85 + rng() * (MR_MAP_H - 170);
-      const blocked = obstacles.some((o) => circleIntersectsRect(rx, ry, 24, o));
-      if (!blocked) {
-        lx = rx;
-        ly = ry;
-        break;
+    // Place first ~22 items directly inside houses, hangars & open shipping containers
+    if (i < indoorCandidates.length && i < 22) {
+      lx = worldToStateX(indoorCandidates[i].wx, MR_MAP_W);
+      ly = worldToStateY(indoorCandidates[i].wz, MR_MAP_H);
+    } else {
+      const nearDrop = i >= 22 && i < 27 && routeId !== 'random';
+      for (let attempt = 0; attempt < 25; attempt++) {
+        const rx = nearDrop
+          ? Math.max(95, Math.min(MR_MAP_W - 95, dropX + (rng() - 0.5) * 320))
+          : 100 + rng() * (MR_MAP_W - 200);
+        const ry = nearDrop
+          ? Math.max(85, Math.min(MR_MAP_H - 85, dropY + (rng() - 0.5) * 240))
+          : 85 + rng() * (MR_MAP_H - 170);
+        const blocked = obstacles.some((o) => circleIntersectsRect(rx, ry, 24, o));
+        if (!blocked) {
+          lx = rx;
+          ly = ry;
+          break;
+        }
       }
     }
     loot.push({
@@ -528,6 +643,23 @@ export function createInitialMiniRoyaleState(
       taken: false,
     });
   }
+
+  // Spawn 10 drivable vehicles along highways & compounds!
+  const vehicleSpawns = getVehicleSpawnCandidates(seed, mapId);
+  const vehicles: MiniVehicleState[] = vehicleSpawns.map((vs) => {
+    const spec = MINI_VEHICLES[vs.kind];
+    return {
+      id: vs.id,
+      kind: vs.kind,
+      x: worldToStateX(vs.x, MR_MAP_W),
+      y: worldToStateY(vs.z, MR_MAP_H),
+      angle: vs.rotY,
+      driverId: null,
+      hp: spec.maxHp,
+      maxHp: spec.maxHp,
+      updatedAt: now,
+    };
+  });
 
   const state: MiniRoyaleState = {
     mode: 'blitz',
@@ -542,12 +674,13 @@ export function createInitialMiniRoyaleState(
       cx,
       cy,
       radius: MR_MATCH_ZONE_INITIAL_R,
-      targetRadius: 390,
+      targetRadius: 480,
       phase: 1,
-      nextShrinkAt: now + 12000,
+      nextShrinkAt: now + 22000,
     },
     players,
     loot,
+    vehicles,
     killFeed: [],
     startedAtMs: now,
     updatedAtMs: now,
